@@ -20,6 +20,8 @@ Large Language Model integration layer for intelligence report generation, RAG-b
 
 `GeminiClient.generate_content_raw(prompt, generation_config)` — compatibility shim for `report_generator.py` call sites that pass raw `generation_config` dicts. Remove once full migration to `generate()` is complete.
 
+**T1 fallback:** `fallback_model` in `llm_routing.yaml` (Gemini tiers only). `GeminiClient` calls it once when the main model is not found, unavailable, timed out or out of quota; `model_name` then reports the model that really answered. T1 is a preview model and can be withdrawn without a stable successor.
+
 **API keys are always `.strip()`-ped on read** (all 4 clients: `GeminiClient`, `ClaudeClient`, `OpenAICompatibleClient`) — GitHub Actions secrets can carry trailing whitespace/newlines when pasted, which silently produces a "key looks right but 401s" failure. Fixed 2026-07-08 for `OpenAICompatibleClient` (was root-causing a T3/DeepSeek 401 in `extract_macro_signals()`); `GeminiClient`/`ClaudeClient` also patched preventively (only 5 older standalone files had been covered by the 2026-02-23 fix, not this factory). Any new client added here must follow the same pattern.
 
 **T3 JSON schema tradeoff**: DeepSeek V3.2 via OpenAI-compatible API has no `response_schema` enforcement. Mitigation: schema injected as JSON example in prompt + single Pydantic retry via `OpenAICompatibleClient.generate_with_schema_retry()`. Monitor `ValidationError` rate in logs (target < 5%).

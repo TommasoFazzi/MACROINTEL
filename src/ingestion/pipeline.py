@@ -243,6 +243,7 @@ class IngestionPipeline:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(exist_ok=True)
         self._db = db
+        self._links_to_record: List[Dict] = []  # handed to load_to_database.py via the manifest
 
         logger.info("Ingestion pipeline initialized")
 
@@ -295,7 +296,15 @@ class IngestionPipeline:
         return selected, True
 
     def _record_attempted(self, selected: List[Dict]) -> None:
-        """Record selected links after extraction. Never before: a crash must leave nothing recorded."""
+        """Record selected links after extraction. Never before: a crash must leave nothing recorded.
+
+        Inside the daily pipeline they only go to the manifest, and load_to_database.py records
+        them once the articles are stored. Recording them here lost the whole day's articles
+        whenever the NLP or load step failed.
+        """
+        if os.environ.get("PIPELINE_MANIFEST_PATH"):
+            self._links_to_record = [{'link': a['link'], 'source': a.get('source')} for a in selected if a.get('link')]
+            return
         try:
             inserted = self._get_db().record_seen_links(selected)
             logger.info(f"Recorded {inserted} new attempted links")
@@ -519,7 +528,7 @@ class IngestionPipeline:
             if stats.scraped_too_old:
                 logger.info(f"Dropped {stats.scraped_too_old} scraped pages older than {window_days}d")
 
-            # Step 2.2: Record every selected link, including the pages dropped above.
+            # Step 2.2: Record every selected link (or hand it to the load step), including the pages dropped above.
             # Only after extraction completed: a crash mid-extraction (daily_pipeline
             # retries ingestion once) must leave nothing recorded.
             if used_db:
@@ -621,6 +630,7 @@ class IngestionPipeline:
             write_step("ingestion", {
                 "output_file": str(output_file),
                 "article_count": article_count,
+                "links_to_record": self._links_to_record,
             })
             logger.info(f"Manifest updated: ingestion → {output_file.name}")
         except Exception as e:
