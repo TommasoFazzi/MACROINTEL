@@ -16,6 +16,7 @@ export interface EntityFeature {
     metadata: Record<string, unknown>;
     first_seen: string | null;
     last_seen: string | null;
+    primary_community_id?: number | null;
   };
 }
 

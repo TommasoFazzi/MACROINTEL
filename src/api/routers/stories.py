@@ -270,7 +270,7 @@ async def list_communities(
     api_key: str = Depends(verify_api_key),
 ):
     """
-    List all detected Louvain communities with their top storylines and key entities.
+    List all themes (k-means communities) with their top storylines and key entities.
     Communities are sorted by size (largest first).
     """
     db = get_db()

@@ -151,39 +151,23 @@ flowchart LR
 
 ---
 
-## Community Layer — Live Louvain + Shadow k-means (Champion/Challenger)
+## Theme Layer — k-means on Storyline Embeddings
 
-After the 6-stage pipeline, two clustering strategies run on the storyline set:
+After the 6-stage pipeline, storylines are grouped into 12 themes:
 
 ```mermaid
 flowchart TD
-    G([storyline_edges graph + storyline embeddings]) --> LIVE
-    G --> SHADOW
+    G([storyline embeddings, 384-dim]) --> LIVE
 
-    LIVE["**LIVE: compute_communities.py**
-    Louvain on entity co-occurrence graph
-    → writes storylines.community_id
-    → T5 Flash-Lite generates community_name
-    + 4-way shadow metrics per run:
-      Louvain/Leiden-CPM × full graph/disparity-filter backbone
-      persisted to narrative_run_metrics.shadow_partitions"]
-
-    SHADOW["**SHADOW: theme_clustering.py**
-    k-means on current_embedding (384-dim)
-    Validated on prod: silhouette +0.171 vs Louvain −0.024 (Δ+0.195)
+    LIVE["**theme_clustering.py --promoted**
+    k-means, fixed k=12 (chosen on labelled data)
     Daily: nearest-centroid assignment vs narrative_themes registry
-    Periodic: warm-start re-fit + Hungarian matching (centroid lineage)
-    Drift detection vs rolling 30d baseline → k re-sweep after 2 signals
-    HDBSCAN permanent challenger (community_id_shadow)
-    → writes ONLY community_id_kmeans_shadow until promotion"]
+    Weekly: warm-start re-fit + Hungarian matching (centroid lineage)
+    T5 Flash-Lite names the themes on re-fit days"]
 
-    LIVE --> CID[storylines.community_id — served to API/frontend]
-    SHADOW --> VAL{"Validation triangle over 2 re-fits:
-    stability / separation / fragmentation
-    (scripts/diagnose_clustering_signal.py, read-only)"}
-    VAL -- pass --> PROMO[Promotion: run_theme_clustering promoted=True
-    writes community_id directly]
-    VAL -- not yet --> SHADOW
+    LIVE --> CID[storylines.community_id + community_name — served to API/frontend]
+    LIVE --> CH["HDBSCAN challenger, weekly
+    writes only community_id_shadow"]
 ```
 
 Key tables: `narrative_themes` (persistent centroid registry: lifecycle emerging/active/dormant/retired, merge/split lineage, LLM labels) and `narrative_run_metrics` (per-run silhouette, modularity, TCS via NMI, coherence, shadow partitions). Shadow metrics are visualized in the Streamlit page `pages/5_Clustering_Shadow_Comparison.py`.

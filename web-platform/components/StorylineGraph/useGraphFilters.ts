@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import type { GraphNetwork } from '@/types/stories';
 import { useTickerList, useTickerThemes } from '@/hooks/useStories';
-import { COMMUNITY_PALETTE, COMMUNITY_OTHER } from '@/lib/communityColors';
+import { COMMUNITY_PALETTE, buildCommunityColorMap } from '@/lib/communityColors';
 import type { FilterState } from './GraphContext';
 
 const TOP_N = COMMUNITY_PALETTE.length; // 15
@@ -36,7 +36,7 @@ export function useGraphFilters(graphData: GraphNetwork | null) {
   const { tickers } = useTickerList();
   const { themes } = useTickerThemes(selectedTicker);
 
-  // ── Community rank-based color map ────────────────────────────────────────
+  // ── Community color map ────────────────────────────────────────
   const { communityColorMap, communityLabels, othersCount, othersNodes } = useMemo(() => {
     if (!graphData) {
       return {
@@ -58,12 +58,8 @@ export function useGraphFilters(graphData: GraphNetwork | null) {
     const allSorted = Array.from(communityMap.entries())
       .map(([cid, { count, community_name }]) => ({ cid, label: community_name || `Community ${cid}`, count }))
       .sort((a, b) => b.count - a.count);
-    const colorMap = new Map<number, string>();
-    allSorted.forEach(({ cid }, idx) => {
-      colorMap.set(cid, idx < TOP_N ? COMMUNITY_PALETTE[idx] : COMMUNITY_OTHER);
-    });
     return {
-      communityColorMap: colorMap,
+      communityColorMap: buildCommunityColorMap(communityMap.keys()),
       communityLabels: allSorted.slice(0, TOP_N),
       othersCount: Math.max(0, allSorted.length - TOP_N),
       othersNodes: allSorted.slice(TOP_N).reduce((sum, c) => sum + c.count, 0),

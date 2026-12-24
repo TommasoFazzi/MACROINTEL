@@ -32,6 +32,8 @@ export function useMapData({ mapRef, addSourceAndLayers }: UseMapDataOptions) {
     const [entityCount, setEntityCount] = useState({ filtered: 0, total: 0 });
     const [mapStats, setMapStats] = useState<MapStats | null>(null);
     const [selectedEntity, setSelectedEntity] = useState<EntityData | null>(null);
+    // Every id seen so far, so that filtering the map does not reassign colours
+    const [communityIds, setCommunityIds] = useState<ReadonlySet<number>>(new Set());
     const entityDataRef = useRef<EntityCollection | null>(null);
 
     const loadEntities = useCallback(async (filters: EntityFilters = {}) => {
@@ -40,6 +42,13 @@ export function useMapData({ mapRef, addSourceAndLayers }: UseMapDataOptions) {
             const { fetchEntities } = await import('@/utils/api');
             const entityData: EntityCollection = await fetchEntities(filters);
             entityDataRef.current = entityData;
+            setCommunityIds(prev => {
+                const next = new Set(prev);
+                for (const { properties } of entityData.features) {
+                    if (properties.primary_community_id != null) next.add(properties.primary_community_id);
+                }
+                return next.size === prev.size ? prev : next;
+            });
             setEntityCount({ filtered: entityData.filtered_count, total: entityData.total_count });
             console.log(`✓ Loaded ${entityData.features.length} entities`);
 
@@ -63,5 +72,5 @@ export function useMapData({ mapRef, addSourceAndLayers }: UseMapDataOptions) {
         }
     }, []);
 
-    return { entityCount, mapStats, selectedEntity, setSelectedEntity, loadEntities, loadStats, entityDataRef };
+    return { entityCount, mapStats, selectedEntity, setSelectedEntity, loadEntities, loadStats, entityDataRef, communityIds };
 }

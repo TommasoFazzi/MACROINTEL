@@ -5,12 +5,16 @@ import { X, TrendingUp, FileText, GitBranch, Calendar, Tag, ChevronDown, MapPin 
 import Link from 'next/link';
 import { useStorylineDetail } from '@/hooks/useStories';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
+import { communityColor } from '@/lib/communityColors';
 import type { NarrativeStatus } from '@/types/stories';
+import type { CommunityLabel } from './useGraphFilters';
 
 interface StorylineDossierProps {
   storylineId: number | null;
   onClose: () => void;
   onNavigate: (id: number) => void;
+  communityColorMap: Map<number, string>;
+  communityLabels: CommunityLabel[];
   /** Returns the entities shared between the open storyline and `relatedId` (the
    *  connection reason). Computed client-side from graph data. */
   getSharedEntities?: (relatedId: number) => string[];
@@ -32,6 +36,8 @@ function DossierContent({
   storylineId,
   onClose,
   onNavigate,
+  communityColorMap,
+  communityLabels,
   getSharedEntities,
   showCloseButton = false,
 }: StorylineDossierProps & { showCloseButton?: boolean }) {
@@ -219,14 +225,12 @@ function DossierContent({
                   <div
                     className="w-4 h-4 rounded-full flex-shrink-0"
                     style={{
-                      backgroundColor: [
-                        '#FF6B35', '#00A8E8', '#39D353', '#FFD700',
-                        '#FF4081', '#7B61FF', '#00E5CC', '#FF7043',
-                      ][detail.storyline.community_id % 8],
+                      backgroundColor: communityColor(communityColorMap, detail.storyline.community_id),
                     }}
                   />
                   <span className="text-sm text-gray-300 font-mono">
-                    Community #{detail.storyline.community_id}
+                    {communityLabels.find((c) => c.cid === detail.storyline.community_id)?.label
+                      ?? `Community #${detail.storyline.community_id}`}
                   </span>
                 </div>
               </div>
@@ -358,6 +362,8 @@ export default function StorylineDossier({
   storylineId,
   onClose,
   onNavigate,
+  communityColorMap,
+  communityLabels,
   getSharedEntities,
 }: StorylineDossierProps) {
   if (!storylineId) return null;
@@ -370,6 +376,8 @@ export default function StorylineDossier({
           storylineId={storylineId}
           onClose={onClose}
           onNavigate={onNavigate}
+          communityColorMap={communityColorMap}
+          communityLabels={communityLabels}
           getSharedEntities={getSharedEntities}
           showCloseButton
         />
@@ -386,6 +394,8 @@ export default function StorylineDossier({
           storylineId={storylineId}
           onClose={onClose}
           onNavigate={onNavigate}
+          communityColorMap={communityColorMap}
+          communityLabels={communityLabels}
           getSharedEntities={getSharedEntities}
         />
       </BottomSheet>

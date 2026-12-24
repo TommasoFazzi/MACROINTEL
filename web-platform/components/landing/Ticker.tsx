@@ -1,4 +1,4 @@
-import { communityColor } from '@/lib/communityColors';
+import { buildCommunityColorMap, communityColor } from '@/lib/communityColors';
 import { fallbackSignals, type LiveStoryline } from '@/lib/landing/live';
 
 type TickerProps = { storylines: LiveStoryline[] };
@@ -6,9 +6,10 @@ type TickerProps = { storylines: LiveStoryline[] };
 const MAX_ITEMS = 10;
 
 export default function Ticker({ storylines }: TickerProps) {
+  const colors = buildCommunityColorMap(storylines.map((s) => s.communityId));
   const live = storylines.slice(0, MAX_ITEMS).map((s) => ({
     key: `story-${s.id}`,
-    dot: communityColor(s.communityId),
+    dot: communityColor(colors, s.communityId),
     region: (s.category ?? 'SIGNAL').toUpperCase(),
     text: s.title,
   }));

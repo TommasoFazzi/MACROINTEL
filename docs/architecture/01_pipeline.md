@@ -44,33 +44,24 @@ flowchart TD
 
     S4 --> S5
 
-    S5["**Step 5: Community Detection** ⚠️ continue_on_failure
-    scripts/compute_communities.py
-    Louvain (python-louvain + networkx) — LIVE writer of community_id
-    + 4-way shadow metrics: Louvain/Leiden × full/backbone
-      (narrative_run_metrics.shadow_partitions)
-    T5 Flash-Lite → community_name
-    timeout: 600s"]
+    S5["**Step 5: Theme Clustering** ⚠️ continue_on_failure
+    scripts/theme_clustering.py --promoted
+    k-means (k=12) on storyline embeddings — only writer of community_id
+    Daily: nearest centroid · Weekly: warm-start re-fit
+    T5 Flash-Lite → theme names → community_name
+    + HDBSCAN challenger (community_id_shadow)
+    timeout: 900s"]
 
-    S5 --> S5b
+    S5 --> S6
 
-    S5b["**Step 6: Theme Clustering Shadow** ⚠️ continue_on_failure
-    scripts/theme_clustering.py
-    k-means on storyline embeddings (champion, validated Δ+0.195 silhouette)
-    + HDBSCAN challenger
-    Writes ONLY shadow columns (community_id_kmeans_shadow / community_id_shadow)
-    Live community_id stays Louvain's until promotion"]
-
-    S5b --> S6
-
-    S6["**Step 7: Entity Extraction** ⚠️ continue_on_failure
+    S6["**Step 6: Entity Extraction** ⚠️ continue_on_failure
     scripts/extract_entities.py
     Geocodable entity candidates
     timeout: 600s"]
 
     S6 --> S7
 
-    S7["**Step 8: Geocoding** ⚠️ continue_on_failure
+    S7["**Step 7: Geocoding** ⚠️ continue_on_failure
     scripts/geocode_geonames.py
     4-step hybrid: GeoNames gazetteer → Gemini (T4a) → Photon → PostGIS
     Requires geo_gazetteer table (migration 023 + load_geonames.py)
@@ -78,7 +69,7 @@ flowchart TD
 
     S7 --> S8
 
-    S8["**Step 9: Refresh Map Data** ⚠️ continue_on_failure
+    S8["**Step 8: Refresh Map Data** ⚠️ continue_on_failure
     scripts/refresh_map_data.py
     REFRESH MATERIALIZED VIEW entity_idf
     REFRESH MATERIALIZED VIEW mv_entity_storyline_bridge
@@ -88,14 +79,14 @@ flowchart TD
 
     S8 --> S9
 
-    S9["**Step 10: Generate Report**
+    S9["**Step 9: Generate Report**
     scripts/generate_report.py --macro-first --skip-article-signals
     2 LLM calls (see report generation flow below)
     timeout: 1800s"]
 
     S9 --> S10
 
-    S10["**Step 11: Romania Report (disabled 2026-12-24)** ⚠️ continue_on_failure
+    S10["**Step 10: Romania Report (disabled 2026-12-24)** ⚠️ continue_on_failure
     scripts/generate_report.py --report-type romania-daily
     Romania relevance scoring + RO macro header + 1-hop graph expansion"]
 
@@ -112,7 +103,7 @@ flowchart TD
 
 ---
 
-## Report Generation Flow (Step 10 Detail)
+## Report Generation Flow (Step 9 Detail)
 
 `src/llm/report_generator.py`
 

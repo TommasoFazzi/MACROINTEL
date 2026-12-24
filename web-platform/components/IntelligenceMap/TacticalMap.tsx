@@ -58,7 +58,7 @@ const MAP_GUIDE_SECTIONS: HelpSection[] = [
         label: 'Color Mode',
         labelColor: 'text-purple-300',
         bgColor: 'bg-purple-500/8 border-purple-500/15',
-        content: 'Toggle between COLOR: TYPE (entity category — country, org, person) and COLOR: COMM (Louvain community clusters from the narrative graph). Community colors match the Stories graph.',
+        content: 'Toggle between COLOR: TYPE (entity category — country, org, person) and COLOR: COMM (thematic communities from the narrative graph). Community colors match the Stories graph.',
     },
     {
         key: 'storyline',
@@ -82,8 +82,6 @@ export default function TacticalMap({ storylineId = null }: TacticalMapProps) {
     const popup = useRef<mapboxgl.Popup | null>(null);
 
     const { mapState, setMapState } = useMapPosition();
-    const { layers, toggleLayer, stopPulse } = useMapLayers({ mapRef: map });
-
     // addSourceAndLayers must be defined before useMapData (passed as dep)
     // We use a ref + stable wrapper to break the circular dependency
     const addSourceAndLayersRef = useRef<(data: EntityCollection) => void>(() => {});
@@ -92,8 +90,9 @@ export default function TacticalMap({ storylineId = null }: TacticalMapProps) {
         addSourceAndLayersRef.current(data);
     }, []);
 
-    const { entityCount, mapStats, selectedEntity, setSelectedEntity, loadEntities, loadStats, entityDataRef } =
+    const { entityCount, mapStats, selectedEntity, setSelectedEntity, loadEntities, loadStats, entityDataRef, communityIds } =
         useMapData({ mapRef: map, addSourceAndLayers: addSourceAndLayersStable });
+    const { layers, toggleLayer, stopPulse } = useMapLayers({ mapRef: map, communityIds });
 
     const [storylineBanner, setStorylineBanner] = useState<StorylineBanner | null>(null);
     const [showHelp, setShowHelp] = useState(false);

@@ -72,9 +72,8 @@ formation_levers:                   # storyline-formation-causal-review design.m
   archived_grace_days: 0            # L8: archived small storylines stay matchable this long
 
 community:
-  algorithm: louvain                # kmeans_embedding is the target champion (narrative-clustering-
-                                     # embedding-based); stays louvain until shadow-period promotion
-                                     # (design.md § Decision 7 / tasks.md group 8)
+  algorithm: louvain                # algorithm of compute_communities.py, which the daily pipeline no
+                                     # longer runs: live themes come from theme_clustering below
   # Louvain-specific (active until Phase 1E):
   min_weight: 0.05                  # current default in compute_communities.py
   resolution: 0.8                   # current default in compute_communities.py

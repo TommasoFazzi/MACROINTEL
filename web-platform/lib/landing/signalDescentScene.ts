@@ -8,14 +8,13 @@
  *   3 FATE      _find_best_match — an event joins a live storyline, or waits in the reservoir
  *   4 BIRTH     _cluster_residuals + _create_storyline_from_events — dense orphans become storylines
  *   5 WEB       _update_graph_connections — TF-IDF weighted Jaccard edges between storylines
- *   6 GRAVITY   compute_communities.py (Louvain) — the web contracts, communities emerge
+ *   6 GRAVITY   theme_clustering.py (k-means on embeddings) — the web contracts, communities emerge
  *   7 IGNITION  _name_community — communities light up and get their names; then they breathe
  *
  * Act 6 is drawn as the *edges* pulling the storylines together, never as attraction toward
- * pre-placed centers. That is not a stylistic choice: production runs Louvain, which has no
- * centroids at all — communities fall out of edge density. It also keeps the scene truthful
- * if the k-means-on-embedding challenger is ever promoted (see CLAUDE.md), since embeddings
- * encode the same semantics the edges do.
+ * pre-placed centers. It was drawn when production ran Louvain on those edges. Themes now
+ * come from k-means on storyline embeddings, which encode the same semantics the edges do,
+ * so the picture is a simplification and not a literal trace of the algorithm.
  *
  * Act 7 deliberately lands on the same picture as Scene 2 (the Hero's Living Graph): same
  * ring geometry, same radius scales, same palette, same `drawNebula` from `nebulaRender.ts`.

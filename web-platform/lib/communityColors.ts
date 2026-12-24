@@ -4,12 +4,9 @@
  * Used by both StorylineGraph (/stories) and TacticalMap (/map) so that
  * community colors are visually consistent across views.
  *
- * Assignment strategy:
- *   - StorylineGraph: rank-based (largest communities get lowest indices)
- *   - TacticalMap:    id-based (community_id % COMMUNITY_PALETTE.length)
- *
- * Both use the same palette, ensuring the same set of colours appears
- * on both pages even if the exact assignment differs.
+ * Every view assigns colours with `buildCommunityColorMap`. Theme ids are persistent
+ * and grow over time (1, 2, 7, … 29), so a plain `id % 15` would give two themes the
+ * same colour.
  *
  * Mirrored 1:1 as CSS custom properties `--data-1`..`--data-15` (+ `--data-other`,
  * `--data-singleton`) in app/globals.css, so the landing page's live-graph scene
@@ -44,26 +41,41 @@ export const COMMUNITY_OTHER = '#2A3A4A';
 export const SINGLETON_COLOR = '#6B7280';
 
 /**
- * Return a deterministic colour for a community ID.
- * Null / undefined IDs (isolated storylines) get SINGLETON_COLOR (neutral gray).
+ * Assign a distinct colour to each community id: `id % palette` when that slot is free,
+ * otherwise the next free slot. Ids are taken in ascending order, so a theme keeps its
+ * colour when others grow or shrink. Beyond the palette size, ids get COMMUNITY_OTHER.
  */
-export function communityColor(id: number | null | undefined): string {
-  if (id == null) return SINGLETON_COLOR;
-  return COMMUNITY_PALETTE[((id % COMMUNITY_PALETTE.length) + COMMUNITY_PALETTE.length) % COMMUNITY_PALETTE.length];
+export function buildCommunityColorMap(ids: Iterable<number | null | undefined>): Map<number, string> {
+  const size = COMMUNITY_PALETTE.length;
+  const unique = [...new Set(ids)].filter((id): id is number => id != null).sort((a, b) => a - b);
+  const taken = new Set<number>();
+  const colors = new Map<number, string>();
+  for (const id of unique) {
+    if (taken.size === size) {
+      colors.set(id, COMMUNITY_OTHER);
+      continue;
+    }
+    let slot = id % size;
+    while (taken.has(slot)) slot = (slot + 1) % size;
+    taken.add(slot);
+    colors.set(id, COMMUNITY_PALETTE[slot]);
+  }
+  return colors;
 }
 
-/**
- * Build a Mapbox GL JS 'match' expression that maps community_id → colour.
- * Ids wrap modulo the palette size; a missing id (coalesced to -1) maps to COMMUNITY_OTHER.
- *
- * Usage in a paint property:
- *   'circle-color': buildCommunityColorExpr()
- */
-export function buildCommunityColorExpr(): mapboxgl.Expression {
-  const expr: unknown[] = ['match', ['%', ['coalesce', ['get', 'primary_community_id'], -1], COMMUNITY_PALETTE.length]];
-  for (let i = 0; i < COMMUNITY_PALETTE.length; i++) {
-    expr.push(i, COMMUNITY_PALETTE[i]);
-  }
-  expr.push(COMMUNITY_OTHER);
-  return expr as mapboxgl.Expression;
+/** Colour of one storyline: neutral gray when it belongs to no community. */
+export function communityColor(colors: Map<number, string>, id: number | null | undefined): string {
+  if (id == null) return SINGLETON_COLOR;
+  return colors.get(id) ?? COMMUNITY_OTHER;
+}
+
+/** Mapbox GL paint value that maps `primary_community_id` to its colour. */
+export function buildCommunityColorExpr(colors: Map<number, string>): mapboxgl.Expression | string {
+  if (colors.size === 0) return COMMUNITY_OTHER; // 'match' needs at least one branch
+  return [
+    'match',
+    ['coalesce', ['get', 'primary_community_id'], -1],
+    ...[...colors].flat(),
+    COMMUNITY_OTHER,
+  ] as mapboxgl.Expression;
 }

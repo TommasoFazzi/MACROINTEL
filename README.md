@@ -41,7 +41,7 @@ Narrative Engine ─────────────────────
     │  Stage 4b: Filtro 4 post-clustering validation (regex scope check)      │
     │  Stage 5: TF-IDF weighted Jaccard graph edges                           │
     │  Stage 6: Momentum decay (weekly ×0.7)                                 │
-    │  + Louvain community detection (live) / k-means theme clustering (shadow)│
+    │  + k-means theme clustering on storyline embeddings                      │
     └──────────────────────────────────────────────────────────────────────────┘
     │
     ▼
@@ -162,12 +162,12 @@ INTELLIGENCE_ITA/
 │   │   └── streamlit_utils.py            # Streamlit HITL shared utilities
 │   └── utils/                            # Logging, ingestion stats, NER-aware stopwords
 ├── scripts/
-│   ├── daily_pipeline.py                 # Orchestrator: 11 core steps + weekly/monthly conditional
+│   ├── daily_pipeline.py                 # Orchestrator: 10 core steps + weekly/monthly conditional
 │   ├── process_nlp.py                    # NLP processing (--scope ceseo for Romania vertical)
 │   ├── load_to_database.py               # DB load + schema init
 │   ├── process_narratives.py             # Narrative Engine step
-│   ├── compute_communities.py            # Louvain (live) + Leiden/backbone 4-way shadow comparison
-│   ├── theme_clustering.py               # k-means-on-embedding champion + HDBSCAN challenger (shadow)
+│   ├── compute_communities.py            # Louvain, retired from the pipeline (rollback + shared helpers)
+│   ├── theme_clustering.py               # k-means themes (live) + HDBSCAN challenger (shadow)
 │   ├── diagnose_clustering_signal.py     # Read-only clustering diagnostics (S1–S7 protocol)
 │   ├── extract_entities.py               # NER entity extraction
 │   ├── geocode_geonames.py               # Hybrid GeoNames+Gemini+Photon geocoder (primary)
@@ -289,7 +289,7 @@ docker compose logs backend --tail 50
 python scripts/daily_pipeline.py
 ```
 
-Eleven core steps + two conditional:
+Ten core steps + two conditional:
 
 | Step | Name | Description | On failure |
 |------|------|-------------|-----------|
@@ -297,15 +297,14 @@ Eleven core steps + two conditional:
 | 2 | `nlp_processing` | NER, embeddings, Filtro 2 relevance | Fail fast |
 | 3 | `load_to_database` | Load enriched articles to PostgreSQL | Fail fast |
 | 4 | `narrative_processing` | Narrative Engine (HDBSCAN + LLM + graph) | Continue |
-| 5 | `community_detection` | Louvain (live) + 4-way Leiden/backbone shadow metrics | Continue |
-| 6 | `theme_clustering_shadow` | k-means theme clustering (shadow columns only) | Continue |
-| 7 | `entity_extraction` | NER entity extraction on recent articles | Continue |
-| 8 | `geocoding` | Hybrid GeoNames + Gemini + Photon geocoding | Continue |
-| 9 | `refresh_map_data` | Map cache invalidation + intelligence scores | Continue |
-| 10 | `generate_report` | Macro 2-call analysis + RAG + strategic report | Fail fast |
-| 11 | `generate_romania_report` | Romania vertical daily briefing (disabled, see Romania Vertical) | Continue |
-| 12* | `weekly_report` | Weekly meta-analysis | Sundays only |
-| 13* | `monthly_recap` | Monthly recap | After 4 weekly reports |
+| 5 | `theme_clustering` | k-means themes on storyline embeddings, writes the live `community_id` | Continue |
+| 6 | `entity_extraction` | NER entity extraction on recent articles | Continue |
+| 7 | `geocoding` | Hybrid GeoNames + Gemini + Photon geocoding | Continue |
+| 8 | `refresh_map_data` | Map cache invalidation + intelligence scores | Continue |
+| 9 | `generate_report` | Macro 2-call analysis + RAG + strategic report | Fail fast |
+| 10 | `generate_romania_report` | Romania vertical daily briefing (disabled, see Romania Vertical) | Continue |
+| 11* | `weekly_report` | Weekly meta-analysis | Sundays only |
+| 12* | `monthly_recap` | Monthly recap | After 4 weekly reports |
 
 Market data is fetched separately by `evening_market_fetch.yml` (21:30 UTC, post-NYSE close); morning reports read the previous session's close.
 
@@ -366,7 +365,7 @@ Tracks ongoing geopolitical storylines across articles using a 6-stage pipeline 
 5. **LLM summary evolution** — Gemini 2.5 Flash generates/updates title + summary for each updated storyline
 6. **Post-clustering validation (Filtro 4)** — archives storylines with no geopolitical scope keywords AND matching off-topic patterns
 7. **TF-IDF weighted Jaccard graph** — edges upserted in `storyline_edges` (threshold 0.05 with IDF, 0.30 fallback); media/agency entities (Reuters, TASS, …) blocklisted at extraction time to avoid shared-source bias in edge weights
-8. **Louvain community detection** — `scripts/compute_communities.py` assigns `community_id` + LLM-generated community names
+8. **Theme clustering** — `scripts/theme_clustering.py --promoted` assigns `community_id` + LLM-generated theme names
 9. **Momentum decay** — ×0.7 weekly for inactive storylines; archived after 30 days stabilized
 
 **Storyline lifecycle:** `emerging` (< 3 articles) → `active` → `stabilized` → `archived`
@@ -384,13 +383,13 @@ Thresholds are externalized to `config/narrative_clustering.yaml` (Pydantic-vali
 
 ### Clustering Research — Champion/Challenger with Shadow Validation
 
-The community-detection layer is being migrated from graph-based to embedding-based clustering, using a measured, production-safe methodology:
+The community-detection layer moved from graph-based (Louvain) to embedding-based clustering (k-means, k=12), using a measured, production-safe methodology:
 
 - **Diagnostics first** (`scripts/diagnose_clustering_signal.py`): a read-only S1–S7 protocol characterizes both clustering layers on production data — hubness, in-space silhouette, whitening, 4-way co-association consensus, cross-space ARI/NMI, match-replay with dip-test threshold selection. Deterministic (fixed seeds), never writes to the DB.
-- **4-way shadow comparison** (`compute_communities.py`): every run computes Louvain and Leiden-CPM partitions on both the full graph and a disparity-filter backbone (Serrano–Boguñá–Vespignani 2009), persisting all four as observation metrics (`narrative_run_metrics.shadow_partitions`) while only Louvain-full stays live. Includes an adaptive per-run γ-sweep for Leiden with a quality gate and a 3-level fallback.
+- **4-way shadow comparison** (`compute_communities.py`): while Louvain was live, every run computed Louvain and Leiden-CPM partitions on both the full graph and a disparity-filter backbone (Serrano–Boguñá–Vespignani 2009), persisting all four as observation metrics (`narrative_run_metrics.shadow_partitions`) while only Louvain-full stays live. Includes an adaptive per-run γ-sweep for Leiden with a quality gate and a 3-level fallback.
 - **Validated successor** (`scripts/theme_clustering.py`): k-means directly on storyline embeddings (384-dim) — production diagnostic showed silhouette **+0.171 vs −0.024 for live Louvain (Δ+0.195)**. Two-tier stability design: daily nearest-centroid assignment against a persistent centroid registry (`narrative_themes`), periodic warm-start re-fits with **Hungarian matching** for cross-run centroid lineage (merge/split tracking, dormant/re-emerging lifecycle). Re-fits run weekly at a fixed k, chosen on labelled data.
 - **HDBSCAN as permanent challenger**: runs at every re-fit, writes only to a shadow column, never promotable (no warm-start support — it cannot satisfy the stability requirement).
-- **Shadow rollout**: the k-means step runs daily in the pipeline writing only to shadow columns; promotion to the live `community_id` requires the validation triangle (stability / separation / fragmentation) to pass over 2 consecutive re-fits. A dedicated Streamlit page (`pages/5_Clustering_Shadow_Comparison.py`) visualizes the shadow metrics.
+- **Shadow rollout**: k-means ran daily on shadow columns and was promoted to the live `community_id` after four consecutive weekly re-fits (November 2026) in which all 12 themes kept their identity. A dedicated Streamlit page (`pages/5_Clustering_Shadow_Comparison.py`) visualizes the shadow metrics.
 
 ### 3-Layer Content Filtering
 
