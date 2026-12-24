@@ -634,6 +634,8 @@ class OpenBBMarketService:
         # NYSE holiday (weekday, market closed): futures, indices, VIX and DXY have no
         # session, so they are not written. FRED, ECB, '=X' FX and crypto are unaffected.
         nyse_closed = False
+        # A live quote must never be stored under a past session's date.
+        is_backfill = (date.today() - target_date).days > 1
         try:
             from src.integrations.market_calendar import is_nyse_open
             nyse_closed = not is_nyse_open(target_date)
@@ -660,6 +662,9 @@ class OpenBBMarketService:
             value = None
             if config.get('fetch_category') == 'ecb':
                 continue  # saved by _save_ecb_fx() above
+            if is_backfill and config.get('fetch_mode') == 'quote':
+                logger.info(f"  {key}: live-quote series, no history for {target_date} — skipped")
+                continue
             if nyse_closed and self._closed_on_nyse_holiday(config):
                 continue
 

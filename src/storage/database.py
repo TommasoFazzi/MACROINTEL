@@ -950,6 +950,7 @@ class DatabaseManager:
         days: int = 30,
         exclude_assigned: bool = True,
         exclude_orphan_pool: bool = False,
+        as_of: Optional[datetime] = None,
     ) -> List[Dict[str, Any]]:
         """
         Get all article embeddings for batch clustering (DBSCAN/HDBSCAN).
@@ -960,6 +961,7 @@ class DatabaseManager:
             exclude_orphan_pool: If True, also exclude articles waiting in `orphan_events`
                 (lever L0, storyline-formation-causal-review: otherwise they are re-read
                 as new articles and can reach a storyline twice)
+            as_of: End of the window, for replaying a past day (default: NOW())
 
         Returns:
             List of {id, title, embedding, entities, category, published_date, source}
@@ -983,8 +985,13 @@ class DatabaseManager:
 
                     # Time window filter
                     if days > 0:
-                        query += " AND a.published_date > NOW() - INTERVAL '%s days'"
-                        params.append(days)
+                        if as_of is None:
+                            query += " AND a.published_date > NOW() - INTERVAL '%s days'"
+                            params.append(days)
+                        else:
+                            query += (" AND a.published_date > %s - INTERVAL '%s days'"
+                                      " AND a.published_date <= %s")
+                            params.extend([as_of, days, as_of])
 
                     # Exclude already assigned articles
                     if exclude_assigned:

@@ -1,0 +1,205 @@
+name: Outage Backfill
+
+# Manual only. Recovers the articles of a pipeline outage from publisher archives
+# (scripts/backfill_outage.py), then rebuilds storylines day by day.
+# Start it so that it ends before the next daily run (07:00 UTC): both write storylines.
+
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: 'JSON list of article windows, one parallel job each: ["2026-12-04 2026-12-10", "2026-12-11 2026-12-17"]. Empty list = skip articles.'
+        required: true
+        type: string
+      replay_from:
+        description: "First day of the storyline replay (YYYY-MM-DD). Empty = skip."
+        required: false
+        type: string
+      replay_to:
+        description: "Last day of the storyline replay (YYYY-MM-DD)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: outage-backfill
+
+jobs:
+  articles:
+    if: inputs.windows != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        window: ${{ fromJSON(inputs.windows) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Cache HuggingFace models
+        uses: actions/cache@v4
+        id: cache-hf
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-models-v1
+          restore-keys: hf-models-
+
+      - name: Cache Patchright Chromium
+        uses: actions/cache@v4
+        id: cache-chromium
+        with:
+          path: ~/.cache/ms-playwright
+          key: patchright-chromium-v1-${{ runner.os }}
+
+      - name: Install dependencies
+        run: |
+          # CPU-only torch first (see Dockerfile): skips the multi-GB CUDA toolkit on the runner
+          TORCH_VERSION=$(sed -n 's/^torch==\([^ #]*\).*/\1/p' requirements-prod.txt)
+          pip install --index-url https://download.pytorch.org/whl/cpu "torch==${TORCH_VERSION}+cpu"
+          pip install -r requirements-prod.txt
+          python -m spacy download xx_ent_wiki_sm
+
+      - name: Install Patchright Chromium
+        if: steps.cache-chromium.outputs.cache-hit != 'true'
+        run: python -m patchright install chromium
+
+      - name: Download sentence-transformers models
+        # Only on cold cache. When cache is warm we skip this entirely and load
+        # offline (see HF_HUB_OFFLINE in the pipeline step) — transformers otherwise
+        # phones home to /api/models on every from_pretrained and can 429 even cached.
+        if: steps.cache-hf.outputs.cache-hit != 'true'
+        env:
+          # Authenticated requests have much higher HF Hub rate limits than anonymous.
+          # Optional: pipeline still works without it, but anonymous downloads risk 429.
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          # Retry with exponential backoff: HF Hub returns transient 429s on shared CI IPs.
+          for attempt in 1 2 3 4 5; do
+            if python -c "from sentence_transformers import SentenceTransformer, CrossEncoder; SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2'); CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')"; then
+              echo "Models ready (attempt $attempt)"
+              exit 0
+            fi
+            delay=$((10 * 2 ** (attempt - 1)))
+            echo "HF download failed (attempt $attempt). Retrying in ${delay}s..."
+            sleep "$delay"
+          done
+          echo "ERROR: HF model download failed after 5 attempts"
+          exit 1
+
+      - name: Setup SSH tunnel to Hetzner DB
+        uses: ./.github/actions/pg-tunnel
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          ssh_key: ${{ secrets.VPS_SSH_KEY }}
+          known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
+
+      - name: Recover articles
+        env:
+          DATABASE_URL: postgresql://${{ secrets.POSTGRES_USER }}:${{ secrets.POSTGRES_PASSWORD }}@127.0.0.1:5432/intelligence_ita
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PYTHONPATH: ${{ github.workspace }}
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+          ENVIRONMENT: production
+          WINDOW: ${{ matrix.window }}
+        run: |
+          mkdir -p logs data
+          read -r START END <<< "$WINDOW"
+          python scripts/backfill_outage.py articles --from "$START" --to "$END"
+
+  narratives:
+    needs: articles
+    # Also after a partial article failure: a missing batch must not cost the replay
+    if: ${{ !cancelled() && inputs.replay_from != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Cache HuggingFace models
+        uses: actions/cache@v4
+        id: cache-hf
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-models-v1
+          restore-keys: hf-models-
+
+      - name: Cache Patchright Chromium
+        uses: actions/cache@v4
+        id: cache-chromium
+        with:
+          path: ~/.cache/ms-playwright
+          key: patchright-chromium-v1-${{ runner.os }}
+
+      - name: Install dependencies
+        run: |
+          # CPU-only torch first (see Dockerfile): skips the multi-GB CUDA toolkit on the runner
+          TORCH_VERSION=$(sed -n 's/^torch==\([^ #]*\).*/\1/p' requirements-prod.txt)
+          pip install --index-url https://download.pytorch.org/whl/cpu "torch==${TORCH_VERSION}+cpu"
+          pip install -r requirements-prod.txt
+          python -m spacy download xx_ent_wiki_sm
+
+      - name: Install Patchright Chromium
+        if: steps.cache-chromium.outputs.cache-hit != 'true'
+        run: python -m patchright install chromium
+
+      - name: Download sentence-transformers models
+        # Only on cold cache. When cache is warm we skip this entirely and load
+        # offline (see HF_HUB_OFFLINE in the pipeline step) — transformers otherwise
+        # phones home to /api/models on every from_pretrained and can 429 even cached.
+        if: steps.cache-hf.outputs.cache-hit != 'true'
+        env:
+          # Authenticated requests have much higher HF Hub rate limits than anonymous.
+          # Optional: pipeline still works without it, but anonymous downloads risk 429.
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          # Retry with exponential backoff: HF Hub returns transient 429s on shared CI IPs.
+          for attempt in 1 2 3 4 5; do
+            if python -c "from sentence_transformers import SentenceTransformer, CrossEncoder; SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2'); CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')"; then
+              echo "Models ready (attempt $attempt)"
+              exit 0
+            fi
+            delay=$((10 * 2 ** (attempt - 1)))
+            echo "HF download failed (attempt $attempt). Retrying in ${delay}s..."
+            sleep "$delay"
+          done
+          echo "ERROR: HF model download failed after 5 attempts"
+          exit 1
+
+      - name: Setup SSH tunnel to Hetzner DB
+        uses: ./.github/actions/pg-tunnel
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          ssh_key: ${{ secrets.VPS_SSH_KEY }}
+          known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
+
+      - name: Rebuild storylines day by day
+        env:
+          DATABASE_URL: postgresql://${{ secrets.POSTGRES_USER }}:${{ secrets.POSTGRES_PASSWORD }}@127.0.0.1:5432/intelligence_ita
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PYTHONPATH: ${{ github.workspace }}
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+          ENVIRONMENT: production
+          START: ${{ inputs.replay_from }}
+          END: ${{ inputs.replay_to }}
+        run: |
+          mkdir -p logs data
+          python scripts/backfill_outage.py narratives --from "$START" --to "$END"
+          # mention_count accumulates on every run: read only the recovered days
+          python scripts/extract_entities.py --days $(( ($(date -u +%s) - $(date -u -d "$START" +%s)) / 86400 + 1 ))
