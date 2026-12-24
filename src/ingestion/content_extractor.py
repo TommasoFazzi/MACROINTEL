@@ -155,11 +155,16 @@ class ContentExtractor:
             except Exception as e:
                 logger.warning(f"Failed to initialize cloudscraper: {e}")
 
-        # Semaphore for StealthyFetcher: max 2 concurrent Chromium instances
-        # (prevents RAM exhaustion on GitHub Actions when max_concurrent=10)
-        self.scrapling_stealth_semaphore = asyncio.Semaphore(2)
+        self._reset_loop_state()
 
-        # Per-domain concurrency control (Fix 3)
+    def _reset_loop_state(self) -> None:
+        """Create the asyncio primitives anew. They bind to the event loop that first waits on them,
+        so every asyncio.run() needs its own (outage recovery 2026-12-24: from the second batch on,
+        contended domains failed with "bound to a different event loop").
+        """
+        # StealthyFetcher: max 2 concurrent Chromium instances, to avoid OOM on GitHub Actions
+        self.scrapling_stealth_semaphore = asyncio.Semaphore(2)
+        # Per-domain semaphores, created lazily
         self._domain_semaphores: dict[str, asyncio.Semaphore] = {}
         self._domain_semaphore_lock = asyncio.Lock()
 
@@ -634,6 +639,7 @@ class ContentExtractor:
 
         logger.info(f"Extracting full content for {total} articles (max_concurrent={self.max_concurrent})...")
 
+        self._reset_loop_state()
         semaphore = asyncio.Semaphore(self.max_concurrent)
 
         tasks = [

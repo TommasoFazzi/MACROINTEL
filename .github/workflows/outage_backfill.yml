@@ -11,6 +11,10 @@ on:
         description: 'JSON list of article windows, one parallel job each: ["2026-12-04 2026-12-10", "2026-12-11 2026-12-17"]. Empty list = skip articles.'
         required: true
         type: string
+      redo_run:
+        description: 'Retry what a faulty run saved badly: its UTC start and end, "2026-12-24T17:12 2026-12-24T18:20". Empty = skip.'
+        required: false
+        type: string
       replay_from:
         description: "First day of the storyline replay (YYYY-MM-DD). Empty = skip."
         required: false
@@ -111,10 +115,12 @@ jobs:
           TRANSFORMERS_OFFLINE: "1"
           ENVIRONMENT: production
           WINDOW: ${{ matrix.window }}
+          REDO_RUN: ${{ inputs.redo_run }}
         run: |
           mkdir -p logs data
           read -r START END <<< "$WINDOW"
-          python scripts/backfill_outage.py articles --from "$START" --to "$END"
+          read -r -a REDO <<< "$REDO_RUN"
+          python scripts/backfill_outage.py articles --from "$START" --to "$END" ${REDO:+--redo-run "${REDO[@]}"}
 
   narratives:
     needs: articles
