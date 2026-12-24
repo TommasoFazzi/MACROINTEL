@@ -565,25 +565,6 @@ class OpenBBMarketService:
             'country_code': 'RO',
             'frequency': 'monthly',
         },
-        'RO_10Y_YIELD': {
-            'unit': '%',
-            'category': 'RATES',
-            'description': 'Romania 10Y Gov Bond Yield (TVC:RO10Y via TradingView, daily; fallback OECD IRLT)',
-            'fetch_category': 'tradingview',
-            'tv_symbol': 'RO10Y',
-            'tv_exchange': 'TVC',
-            'oecd_measure': 'IRLT',
-            'country_code': 'RO',
-            'frequency': 'daily',
-        },
-        'RO_10Y_DE_SPREAD': {
-            'unit': 'bps',
-            'category': 'RISK',
-            'description': 'Romania 10Y spread vs Germania — rischio sovrano (TVC:RO10Y-DE10Y, daily; fallback OECD)',
-            'fetch_category': 'derived_tradingview',
-            'country_code': 'RO',
-            'frequency': 'daily',
-        },
         'RO_DEFICIT_GDP': {
             'unit': '% of GDP',
             'category': 'FISCAL',
@@ -1615,47 +1596,6 @@ class OpenBBMarketService:
             logger.error(f"[TradingEcon] {te_path} parse failed: {e}")
             return None
 
-    def _fetch_tradingview(self, symbol: str, exchange: str, target_date: date) -> Optional[tuple]:
-        """Fetch latest daily close from TradingView via tvdatafeed (rongardF fork).
-
-        Uses unauthenticated WebSocket connection (nologin).
-        Falls back gracefully if library not installed.
-        Returns (value, data_date, 'daily') or None.
-        """
-        try:
-            from tvDatafeed import TvDatafeed, Interval
-            import logging as _logging
-            _logging.getLogger('tvDatafeed').propagate = False
-        except ImportError:
-            logger.warning("[TradingView] tvDatafeed not installed — skipping")
-            return None
-
-        try:
-            import warnings
-            with warnings.catch_warnings():
-                warnings.simplefilter('ignore')
-                tv = TvDatafeed()
-
-            df = tv.get_hist(symbol, exchange, interval=Interval.in_daily, n_bars=5)
-            if df is None or df.empty:
-                logger.warning(f"[TradingView] {exchange}:{symbol}: empty response")
-                return None
-
-            latest = df.iloc[-1]
-            close = float(latest['close'])
-            data_date = latest.name.date() if hasattr(latest.name, 'date') else target_date
-
-            staleness = (target_date - data_date).days
-            if staleness > 7:
-                logger.warning(f"[TradingView] {exchange}:{symbol}: {staleness}d stale, skipping")
-                return None
-
-            logger.info(f"[TradingView] {exchange}:{symbol}: {close} (data_date={data_date})")
-            return close, data_date, 'daily'
-        except Exception as e:
-            logger.error(f"[TradingView] {exchange}:{symbol} failed: {e}")
-            return None
-
     def _fetch_indicator_openbb_fixed(
         self,
         fred_series: str,
@@ -2379,7 +2319,7 @@ class OpenBBMarketService:
 
     _RO_INDICATOR_KEYS = [
         "EUR_RON", "BNR_RATE", "ROBOR_3M",
-        "RO_CPI_YOY", "RO_10Y_YIELD", "RO_10Y_DE_SPREAD",
+        "RO_CPI_YOY",
         "RO_DEFICIT_GDP", "BET_INDEX",
     ]
 
@@ -2395,8 +2335,6 @@ class OpenBBMarketService:
           trading_economics   → Trading Economics via cloudscraper (BNR_RATE=policy_rate, RO_CPI_YOY=cpi_yoy; fallback to oecd/fred)
           oecd                → OECD MEI_FIN SDMX-JSON (BNR_RATE fallback only)
           cursbnr             → cursbnr.ro HTML table (ROBOR_3M, daily)
-          tradingview         → TVC via tvDatafeed (RO_10Y_YIELD, daily; OECD fallback)
-          derived_tradingview → TVC RO10Y-DE10Y spread (RO_10Y_DE_SPREAD, daily; OECD fallback)
           wgb_cds             → World Government Bonds CDS via scrapling StealthyFetcher
           eurostat            → Eurostat REST API (fiscal balance)
         """
@@ -2459,51 +2397,6 @@ class OpenBBMarketService:
                 elif fetch_cat == 'cursbnr':
                     result = self._fetch_cursbnr_robor(target_date)
                     source = 'cursbnr'
-
-                elif fetch_cat == 'tradingview':
-                    result = self._fetch_tradingview(
-                        config['tv_symbol'], config['tv_exchange'], target_date
-                    )
-                    source = 'tradingview'
-                    if result is None:
-                        # Fallback to OECD monthly
-                        logger.info(f"  [RO] {key}: TradingView failed, falling back to OECD")
-                        result = self._fetch_oecd_mei_fin(config['oecd_measure'], target_date)
-                        if result:
-                            source = 'oecd_fallback'
-
-                elif fetch_cat == 'derived_tradingview':
-                    # RO_10Y_DE_SPREAD = (RO10Y - DE10Y) * 100 bps, daily via TradingView
-                    ro_result = self._fetch_tradingview('RO10Y', 'TVC', target_date)
-                    de_result = self._fetch_tradingview('DE10Y', 'TVC', target_date)
-                    if ro_result and de_result:
-                        ro_val, ro_date, _ = ro_result
-                        de_val, de_date, _ = de_result
-                        spread_bps = round((ro_val - de_val) * 100, 1)
-                        result = (spread_bps, min(ro_date, de_date), 'daily')
-                        source = 'tradingview_derived'
-                    else:
-                        # Fallback to OECD monthly spread
-                        logger.info(f"  [RO] {key}: TradingView failed, falling back to OECD spread")
-                        ro_oecd = self._fetch_oecd_mei_fin('IRLT', target_date, country='ROU')
-                        de_oecd = self._fetch_oecd_mei_fin('IRLT', target_date, country='DEU')
-                        if ro_oecd and de_oecd:
-                            ro_val, ro_date, _ = ro_oecd
-                            de_val, de_date, _ = de_oecd
-                            spread_bps = round((ro_val - de_val) * 100, 1)
-                            result = (spread_bps, min(ro_date, de_date), 'monthly')
-                        source = 'oecd_derived_fallback'
-
-                elif fetch_cat == 'derived_oecd_spread':
-                    # Legacy — kept for backward compat; not used by current MACRO_INDICATORS
-                    ro_result = self._fetch_oecd_mei_fin('IRLT', target_date, country='ROU')
-                    de_result = self._fetch_oecd_mei_fin('IRLT', target_date, country='DEU')
-                    if ro_result and de_result:
-                        ro_val, ro_date, _ = ro_result
-                        de_val, de_date, _ = de_result
-                        spread_bps = round((ro_val - de_val) * 100, 1)
-                        result = (spread_bps, min(ro_date, de_date), 'monthly')
-                    source = 'oecd_derived'
 
                 elif fetch_cat == 'stooq':
                     result = self._fetch_stooq(config['stooq_symbol'], target_date)

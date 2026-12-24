@@ -12,7 +12,7 @@ C4Context
 
     System_Ext(rss, "56 RSS Feeds", "Italian & English news sources (breaking_news, intelligence, tech_economy, security)")
     System_Ext(llm, "LLM Providers (5-tier factory)", "T1 Gemini 3.1 Pro (reports) / T2 Claude Sonnet 4.6 (Oracle) / T3 DeepSeek V3.2 (extraction) / T4b Mistral Codestral (SQL) / T4a+T5 Gemini 2.5 Flash-Lite (NLP bulk)")
-    System_Ext(openbb, "OpenBB / yfinance / FRED / Trading Economics / tvDatafeed", "34 macro indicators: equities, FX, commodities, rates, credit, Romania")
+    System_Ext(openbb, "OpenBB / yfinance / FRED / Trading Economics", "34 macro indicators: equities, FX, commodities, rates, credit, Romania")
     System_Ext(osanctions, "OpenSanctions / UCDP / IMF WEO / World Bank", "Structured intelligence data sources (knowledge base)")
     System_Ext(geonames, "GeoNames / Photon", "Geocoding gazetteer (geo_gazetteer table, ~2-3M rows)")
 
@@ -67,7 +67,7 @@ C4Container
 | **Clustering** | scikit-learn HDBSCAN + k-means (warm-start), scipy Hungarian matching | — |
 | **Community detection** | python-louvain + networkx (live), leidenalg + igraph (shadow) | — |
 | **LLM routing** | 5-tier LLMFactory: Gemini 3.1 Pro / Claude Sonnet 4.6 / DeepSeek V3.2 / Mistral Codestral / Gemini 2.5 Flash-Lite | — |
-| **Market data** | OpenBB v4 + yfinance + FRED + Trading Economics + tvDatafeed | 4.6.0 |
+| **Market data** | OpenBB v4 + yfinance + FRED + Trading Economics | 4.6.0 |
 | **Database** | PostgreSQL + pgvector + PostGIS | 17 |
 | **Infrastructure** | Docker Compose on Hetzner CAX31 (ARM64) | — |
 | **CI/CD** | GitHub Actions | — |
