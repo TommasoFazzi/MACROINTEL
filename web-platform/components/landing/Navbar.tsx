@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { ROMANIA_ENABLED } from '@/lib/features';
 
 const NAV_LINKS: Array<[string, string]> = [
   ['Features', '/#features'],
   ['FAQ', '/#faq'],
-  ['Romania', '/romania'],
+  ...(ROMANIA_ENABLED ? ([['Romania', '/romania']] as Array<[string, string]>) : []),
   ['Insights', '/insights'],
   ['About', '/about'],
 ];

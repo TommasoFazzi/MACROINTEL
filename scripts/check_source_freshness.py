@@ -32,12 +32,15 @@ load_dotenv(project_root / '.env')
 
 import yaml
 
+from src.utils.verticals import is_vertical_enabled
+
 DEFAULT_MAX_STALE_DAYS = 14
 
 
 def load_feeds(config_path: Path) -> List[Dict]:
     with open(config_path, encoding='utf-8') as f:
-        return (yaml.safe_load(f) or {}).get('feeds', [])
+        feeds = (yaml.safe_load(f) or {}).get('feeds', [])
+    return [f for f in feeds if not f.get('vertical') or is_vertical_enabled(f['vertical'])]
 
 
 def build_rows(feeds: List[Dict], last_created: Dict[str, datetime], now: datetime) -> List[Dict]:

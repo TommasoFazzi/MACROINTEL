@@ -179,7 +179,8 @@ def test_holiday_skips_futures_indices_vix_dxy(monkeypatch):
     svc.ensure_daily_macro_data(date(2026, 6, 19))
     keys = {k for k, _ in saved}
     assert not keys & {"GOLD", "SP500", "VIX", "DOLLAR_INDEX", "WTI_OIL"}
-    assert "EUR_RON" in keys and "BITCOIN" in keys  # =X FX and crypto still written
+    assert "BITCOIN" in keys  # crypto still written
+    assert "EUR_RON" not in keys  # Romania vertical disabled in config/verticals.yaml
     assert not {"EURUSD=X", "JPY=X", "GBPUSD=X", "CNY=X"} & set(yf_calls)  # ECB keys not read from Yahoo
 
 

@@ -3,6 +3,9 @@
 # scattering `if report_type.startswith("romania-")` conditionals across the codebase.
 #
 # Fields per vertical:
+#   enabled            — false switches off its feeds (`vertical:` key in feeds.yaml), pipeline step,
+#                        macro indicators and API routes. Code and stored data stay. Default true.
+#                        Frontend twin: web-platform/lib/features.ts
 #   report_types       — list of valid report_type strings for this vertical
 #   country_code       — ISO-2 country code used to filter macro_indicators
 #   geo_regions        — list of geo_region values in intelligence_sources (for cadence weights)
@@ -12,6 +15,7 @@
 
 verticals:
   romania:
+    enabled: false  # off since 2026-12-24, user decision
     report_types:
       - romania-daily
       - romania-weekly

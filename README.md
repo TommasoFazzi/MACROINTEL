@@ -303,7 +303,7 @@ Eleven core steps + two conditional:
 | 8 | `geocoding` | Hybrid GeoNames + Gemini + Photon geocoding | Continue |
 | 9 | `refresh_map_data` | Map cache invalidation + intelligence scores | Continue |
 | 10 | `generate_report` | Macro 2-call analysis + RAG + strategic report | Fail fast |
-| 11 | `generate_romania_report` | Romania vertical daily briefing | Continue |
+| 11 | `generate_romania_report` | Romania vertical daily briefing (disabled, see Romania Vertical) | Continue |
 | 12* | `weekly_report` | Weekly meta-analysis | Sundays only |
 | 13* | `monthly_recap` | Monthly recap | After 4 weekly reports |
 
@@ -485,6 +485,8 @@ Data sourced from Yahoo Finance (price, SMA200) and OpenBB v4 (P/E, sector, fund
 Entity-level `intelligence_score` stored in `entities.intelligence_score` via `mv_entity_storyline_bridge` materialized view, refreshed by `scripts/refresh_map_data.py`.
 
 ### Romania Vertical
+
+> **Disabled since 2026-12-24.** `enabled: false` in `config/verticals.yaml` (frontend twin: `web-platform/lib/features.ts`) switches off its feeds, pipeline step, indicators, API routes and pages. Code and stored data are kept.
 
 A parallel report line focused on Romania/CEE, sharing the same infrastructure with dedicated analytics:
 
@@ -684,7 +686,7 @@ Mock HTTP with `responses`; mock datetime with `freezegun`; async tests with `py
 | 11 — 5-Tier LLM Routing | ✅ Complete | Multi-provider factory (Gemini/Claude/DeepSeek/Mistral), Oracle → Claude Sonnet 4.6 |
 | 12 — Knowledge Base | ✅ Complete | OpenSanctions (PII-sanitized), IMF WEO vintages, UCDP + PostGIS SpatialTool |
 | 13 — Strategic Intelligence Layer | ✅ Complete | Convergence detection, SC signals, 7-regime classification, 2-call architecture |
-| 14 — Romania Vertical | ✅ Complete | 5-component relevance scoring, RO macro sources, daily/weekly briefings |
+| 14 — Romania Vertical | ⏸ Disabled | 5-component relevance scoring, RO macro sources, daily/weekly briefings |
 | 15 — Clustering Upgrade | 🔄 Shadow period | k-means theme clustering champion (validated, Δ+0.195 silhouette), promotion pending |
 
 ---

@@ -74,6 +74,7 @@ A single `asyncio.run()` in `pipeline.run()` orchestrates both feed parsing and 
     - **UFC escluso** dal gruppo sport: compare in contesti sanzionatori/geopolitici ("ex-UFC fighter + sanctions").
     - **Arsenal** non è nel pattern semplice: richiede esplicitamente "Arsenal F.C." / "Arsenal FC" per evitare falsi positivi con uso militare del termine ("arsenal of weapons", "The Arsenal as the Battlefield").
     - `_is_off_topic(title)` — restituisce il pattern che ha fatto match (per logging) o None se l'articolo va tenuto.
+  - **Disabled verticals**: feeds with `vertical: <name>` in `feeds.yaml` are skipped when that vertical is `enabled: false` in `config/verticals.yaml` (Romania, off since 2026-12-24; CEPA and OSW are regional and stay on)
   - **Romania thematic allowlist** (Romania vertical, Step 1.6b): After blocklist, sources with `geo_region='romania'` are filtered via `_passes_romania_allowlist(title)`. Articles not matching any keyword (macro/fiscal/energy/infra/politics/banking in RO+EN) are dropped without LLM call. Reduces T5 volume from ~9k to ~1.5k/month for Romanian sources.
     - `_ROMANIA_ALLOWLIST_PATTERN` — Compiled regex with Romanian + English keywords
     - `_load_romania_source_names()` — Lazy-loads Romania source names from `config/sources_romania.yaml`

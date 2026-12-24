@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useDashboardStats } from '@/hooks/useDashboard';
+import { ROMANIA_ENABLED } from '@/lib/features';
 import CommandPalette from './CommandPalette';
 
 /**
@@ -31,7 +32,7 @@ const RAIL_ITEMS: Array<{ href: string; label: string; Icon: typeof LayoutDashbo
   { href: '/insights', label: 'Insights', Icon: FileText },
   { href: '/stories', label: 'Stories', Icon: Network },
   { href: '/oracle', label: 'Oracle', Icon: Sparkles },
-  { href: '/romania', label: 'Romania', Icon: Globe },
+  ...(ROMANIA_ENABLED ? [{ href: '/romania', label: 'Romania', Icon: Globe }] : []),
 ];
 
 const RAIL_W = 64; // px — the collapsed rail; `--rail-w` mirrors it for consumers

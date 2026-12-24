@@ -19,6 +19,8 @@ Foundation layer that supports all other modules. The logger ensures consistent 
   - Why not `::warning`: `daily_pipeline.py` captures child output and re-logs it with a prefix, so workflow commands printed by a step never reach the runner
   - Used by ingestion selection (`src/ingestion/pipeline.py`) for the 24h fallback and failed link inserts
 
+- `verticals.py` - `is_vertical_enabled(name)`: reads `enabled` in `config/verticals.yaml` (cached; default true, missing vertical = off). Used by the feed parser, `check_source_freshness.py`, `daily_pipeline.py`, market fetch and `src/api/main.py`
+
 - `ingestion_logger.py` - `IngestionRunStats`, per-run funnel/timing counters for ingestion (incl. `already_attempted`, `over_cap`, `scraped_too_old`); `log_report()` at the end of the run
 
 - `stopwords.py` - Intelligence domain query cleaning

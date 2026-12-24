@@ -27,6 +27,7 @@ project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
 from src.utils.logger import get_logger
+from src.utils.verticals import is_vertical_enabled
 from src.storage.database import DatabaseManager
 from src.integrations.market_calendar import get_market_close_date
 
@@ -112,7 +113,9 @@ def fetch_macro_data(target_date: date, dry_run: bool = False, force: bool = Fal
 
         # Fetch Romania indicators (EUR_RON, BNR_RATE, ROBOR_3M, RO_10Y_YIELD, etc.)
         logger.info("\nFetching macro indicators (Romania)...")
-        if (date.today() - target_date).days > 1:
+        if not is_vertical_enabled('romania'):
+            logger.info("  Skipped: vertical disabled in config/verticals.yaml")
+        elif (date.today() - target_date).days > 1:
             logger.info("  Skipped: Romania sources return today's value, not the one of a past date")
         elif not dry_run:
             ro_success = service.fetch_ro_indicators(target_date)
