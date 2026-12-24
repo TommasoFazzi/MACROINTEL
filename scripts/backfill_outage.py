@@ -52,6 +52,7 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 BATCH_SIZE = 300
+MIN_EXTRACTED_SHARE = 0.5  # below this a batch counts as failed (healthy batches: above 0.9)
 MAX_PAGES = 40
 REPLAY_HOUR_UTC = 8  # the daily run clusters around 07:20 UTC
 
@@ -314,7 +315,25 @@ def newest(pattern: str) -> Path:
     return max((project_root / 'data').glob(pattern), key=lambda p: p.stat().st_mtime)
 
 
-def run_articles(window: Window, list_only: bool, limit: Optional[int]) -> int:
+def forget_failed_run(db, links: List[str], run: Window) -> None:
+    """Undo what a faulty recovery run left behind, so that this one retries it.
+
+    Only for `links`, and only rows written during `run` (UTC): articles saved without an
+    extracted page (extraction_method IS NULL, i.e. the feed summary instead of the text)
+    and attempted links that never became an article.
+    """
+    with db.get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM articles WHERE link = ANY(%s) AND extraction_method IS NULL "
+                        "AND created_at BETWEEN %s AND %s", (links, *run))
+            articles = cur.rowcount
+            cur.execute("DELETE FROM ingestion_seen_links s WHERE link = ANY(%s) "
+                        "AND first_seen_at BETWEEN %s AND %s "
+                        "AND NOT EXISTS (SELECT 1 FROM articles a WHERE a.link = s.link)", (links, *run))
+            logger.info(f"Redo: removed {articles} summary-only articles and {cur.rowcount} attempted links")
+
+
+def run_articles(window: Window, list_only: bool, limit: Optional[int], redo: Optional[Window] = None) -> int:
     from src.ingestion.pipeline import IngestionPipeline, _is_off_topic, _load_romania_source_names
 
     parser = FeedParser(str(project_root / 'config/feeds.yaml'))
@@ -332,6 +351,8 @@ def run_articles(window: Window, list_only: bool, limit: Optional[int]) -> int:
 
     pipeline = IngestionPipeline(str(project_root / 'config/feeds.yaml'), str(project_root / 'data'))
     db = pipeline._get_db()
+    if redo:
+        forget_failed_run(db, [i['link'] for i in items], redo)
     attempted = db.get_attempted_links([i['link'] for i in items])
     todo = [i for i in items if i['link'] not in attempted][:limit]
     logger.info(f"{len(todo)} to process ({len(attempted)} links already attempted)")
@@ -341,8 +362,13 @@ def run_articles(window: Window, list_only: bool, limit: Optional[int]) -> int:
         batch = todo[start:start + BATCH_SIZE]
         logger.info(f"=== Batch {start // BATCH_SIZE + 1}/{-(-len(todo) // BATCH_SIZE)} ===")
         extracted = asyncio.run(pipeline.content_extractor._extract_batch_async(batch))
-        kept = [a for a in extracted if settle_page_metadata(a, window)]
-        logger.info(f"{len(kept)}/{len(batch)} kept after page date check")
+        # A failed page is left out: saved from its feed summary, it would never be retried
+        fetched = [a for a in extracted if a.get('extraction_success')]
+        if len(fetched) < len(batch) * MIN_EXTRACTED_SHARE:
+            failed_batches += 1
+            logger.error(f"Only {len(fetched)}/{len(batch)} pages extracted: something is broken, see above")
+        kept = [a for a in fetched if settle_page_metadata(a, window)]
+        logger.info(f"{len(fetched)}/{len(batch)} pages extracted, {len(kept)} kept after page date check")
         try:
             if kept:
                 raw = pipeline._save_output(kept)
@@ -380,6 +406,8 @@ def main() -> int:
     parser.add_argument('--from', dest='start', type=date.fromisoformat, required=True, help='First day (YYYY-MM-DD)')
     parser.add_argument('--to', dest='end', type=date.fromisoformat, required=True, help='Last day (YYYY-MM-DD)')
     parser.add_argument('--list-only', action='store_true', help='Only count what the archives offer')
+    parser.add_argument('--redo-run', nargs=2, type=datetime.fromisoformat, metavar=('START', 'END'),
+                        help='Retry what a faulty run between these UTC times (YYYY-MM-DDTHH:MM) saved badly')
     parser.add_argument('--limit', type=int, help='Process at most N articles')
     args = parser.parse_args()
     if args.end < args.start:
@@ -388,7 +416,8 @@ def main() -> int:
               datetime.combine(args.end, datetime.max.time()).replace(microsecond=0))
     if args.command == 'narratives':
         return run_narratives(window)
-    return run_articles(window, args.list_only, args.limit)
+    redo = tuple(t.replace(tzinfo=timezone.utc) for t in args.redo_run) if args.redo_run else None
+    return run_articles(window, args.list_only, args.limit, redo)
 
 
 if __name__ == '__main__':
