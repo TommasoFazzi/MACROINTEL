@@ -157,7 +157,7 @@ INTELLIGENCE_ITA/
 │   ├── integrations/
 │   │   ├── market_data.py                # Yahoo Finance (yfinance, OHLCV, SMA200)
 │   │   └── openbb_service.py             # 34 macro indicators: FRED, yfinance, CME futures,
-│   │                                     #   BNR/cursbnr scrape, Trading Economics, tvDatafeed
+│   │                                     #   BNR/cursbnr scrape, Trading Economics
 │   ├── hitl/
 │   │   └── streamlit_utils.py            # Streamlit HITL shared utilities
 │   └── utils/                            # Logging, ingestion stats, NER-aware stopwords
@@ -347,7 +347,7 @@ Design details: all API keys `.strip()`-ped on read (CI secrets carry trailing n
 
 Deterministic macro analysis computed **before** any LLM call, so the model validates and enriches structured signals instead of hallucinating them:
 
-- **34 macro indicators** fetched daily (`openbb_service.py`) from FRED, yfinance, CME futures, BNR/cursbnr scrape, Trading Economics, tvDatafeed — with derived historical coordinates per indicator: 7/30-day moving averages, σ(30d), Δ7d/Δ30d/Δ12m, and 30-day percentile rank (P30).
+- **34 macro indicators** fetched daily (`openbb_service.py`) from FRED, yfinance, CME futures, BNR/cursbnr scrape, Trading Economics — with derived historical coordinates per indicator: 7/30-day moving averages, σ(30d), Δ7d/Δ30d/Δ12m, and 30-day percentile rank (P30).
 - **Convergence detection** (`match_convergences.py`): every indicator is matched against 8 multivariate patterns (e.g. `risk_off_systemic`, `recession_signal_leading`, `carry_trade_unwind_jpy`) defined in `config/macro_convergences.yaml`. Confidence is **staleness-weighted**: an indicator stale beyond its expected frequency contributes at half weight, beyond 3× at zero — but still counts in the denominator, keeping confidence honest.
 - **Supply-chain signals** (`build_sc_signals_context.py`): sector-level signals derived from indicator moves via `config/sc_sector_map.yaml` causal mappings, with a confidence matrix that downgrades monthly-frequency indicators and requires a daily indicator for corroboration boosts.
 - **2-call LLM architecture**:
@@ -490,7 +490,7 @@ A parallel report line focused on Romania/CEE, sharing the same infrastructure w
 
 - **5-component storyline relevance scoring** (`storyline_scoring.py`): direct presence (0.35) + regional Jaccard (0.25) + trade-route Jaccard (0.15) + source geography (0.15) + thematic keywords (0.10), weights in `config/romania_geo_scope.yaml`
 - **1-hop graph expansion**: global storylines connected to Romania storylines (edge weight ≥ 0.25) are injected as `<global_context_via_graph>` so the report captures indirect dynamics (NATO, ECB, EU energy)
-- **RO macro indicators** with custom sources: BNR policy rate, ROBOR 3M (cursbnr.ro daily scrape), RO 10Y yield and RO–DE spread (TradingView), CPI YoY (Trading Economics), EUR/RON
+- **RO macro indicators** with custom sources: BNR policy rate, ROBOR 3M (cursbnr.ro daily scrape), CPI YoY (Trading Economics), EUR/RON
 - Dedicated Italian-language daily/weekly briefings (`--report-type romania-daily|romania-weekly`), served at `/api/v1/romania/briefings`
 
 ### Geocoding — Hybrid GeoNames + Gemini + Photon
@@ -631,7 +631,7 @@ Mock HTTP with `responses`; mock datetime with `freezegun`; async tests with `py
 | Observability | Grafana, Loki, Promtail (Docker Compose) |
 | Content extraction | Trafilatura, Scrapling (curl_cffi + Chromium), Newspaper3k |
 | PDF extraction | pymupdf4llm (Markdown output) |
-| Market & macro data | yfinance, OpenBB v4, FRED, Trading Economics, tvDatafeed, OpenSanctions, IMF WEO, UCDP |
+| Market & macro data | yfinance, OpenBB v4, FRED, Trading Economics, OpenSanctions, IMF WEO, UCDP |
 | Backend | FastAPI + uvicorn + slowapi |
 | HITL dashboard | Streamlit |
 | Frontend | Next.js 16, React 19, Tailwind CSS 4 |

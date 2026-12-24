@@ -33,7 +33,7 @@ Data acquisition layer for financial intelligence. Used by `src/finance/` for tr
     - **Removed**: TED_SPREAD (LIBOR→SOFR degraded), EPU_GLOBAL (4-6w lag), USD_RUB (bimodal post-sanctions)
     - **Fixed (Phase 1)**: ALUMINUM and WHEAT switched from FRED monthly to daily CME futures; USD_GBP and USD_CNY switched from FRED to yfinance daily
     - **Added (B2)**: TTF_GAS (European energy benchmark, separato da Henry Hub NG=F) and YIELD_CURVE_10Y_3M (Fed NY recession probability indicator). CFETS_RMB deferred to B3 — no public API found.
-    - **Romania vertical (9 indicators, country_code='RO')**: EUR_RON (yfinance daily), BNR_RATE (**Trading Economics policy_rate 6.50%**; fallback OECD IRSTCI), ROBOR_3M (**cursbnr.ro HTML scrape, daily**), RO_CPI_YOY (**Trading Economics cpi_yoy, lag ~1-2d**; fallback FRED HICP), RO_10Y_YIELD (**TVC:RO10Y via tvDatafeed, daily**; OECD IRLT fallback), RO_10Y_DE_SPREAD (**TVC:RO10Y−DE10Y, daily, bps**; OECD fallback), RO_CDS_5Y (WGB via scrapling StealthyFetcher, graceful None), RO_DEFICIT_GDP (Eurostat gov_10dd_edpt1, annual), BET_INDEX (Stooq ^bet CSV, daily)
+    - **Romania vertical (7 indicators, country_code='RO')**: EUR_RON (yfinance daily), BNR_RATE (**Trading Economics policy_rate 6.50%**; fallback OECD IRSTCI), ROBOR_3M (**cursbnr.ro HTML scrape, daily**), RO_CPI_YOY (**Trading Economics cpi_yoy, lag ~1-2d**; fallback FRED HICP), RO_CDS_5Y (WGB via scrapling StealthyFetcher, graceful None), RO_DEFICIT_GDP (Eurostat gov_10dd_edpt1, annual), BET_INDEX (Stooq ^bet CSV, daily)
   - `ensure_daily_macro_data()` - Fetch and persist macro indicators. **Only caller in production: the evening job** (`scripts/fetch_daily_market_data.py`); the morning report no longer writes macro rows (it stored intraday prices under today's date).
     - NYSE holiday (weekday, `market_calendar.is_nyse_open` false): non-FX Yahoo keys (futures, indices, VIX, DXY) are not written (`_closed_on_nyse_holiday`). ECB, FRED, `=X` FX and crypto unaffected.
     - No OpenBB fallback for Yahoo keys: when Yahoo has no bar the key is logged at ERROR and not saved (the fallback was a live quote stamped with `target_date`). Exception: keys declared `fetch_mode: 'quote'` (USD_CNH).
@@ -93,8 +93,6 @@ Data acquisition layer for financial intelligence. Used by `src/finance/` for tr
     - `trading_economics` — Trading Economics via cloudscraper (Cloudflare bypass). `_fetch_trading_economics(te_path, value_type)`. `value_type='policy_rate'` (BNR_RATE, 6.50%) or `'cpi_yoy'` (RO_CPI_YOY, ~1-2d lag). Falls back to OECD/FRED if cloudscraper unavailable or pattern breaks. ⚠️ Page structure may change — monitor.
     - `oecd` — OECD MEI_FIN SDMX-JSON API via `_fetch_oecd_mei_fin(measure, country)`. No API key. Fallback for BNR_RATE (IRSTCI). Accepts `country` param (ROU/DEU). Dynamic area_idx lookup.
     - `cursbnr` — cursbnr.ro HTML table via `_fetch_cursbnr_robor()`. No API key. ROBOR_3M (daily). Romanian date parsing via hardcoded `_RO_MONTHS` dict.
-    - `tradingview` — TVC:RO10Y via tvDatafeed (rongardF fork, `git+https://github.com/rongardF/tvdatafeed.git`). Daily. RO_10Y_YIELD. Falls back to OECD IRLT if library unavailable or fetch fails.
-    - `derived_tradingview` — TVC:RO10Y − TVC:DE10Y × 100, computed inline via `_fetch_tradingview()`. Daily, bps. RO_10Y_DE_SPREAD. Falls back to OECD derived spread.
     - `stooq` — Stooq CSV endpoint via `_fetch_stooq(symbol)`. No API key. BET_INDEX=^bet (daily).
     - `wgb_cds` — World Government Bonds CDS 5Y via scrapling StealthyFetcher; gracefully returns None if Chromium unavailable
     - `eurostat` — Eurostat REST API JSON via `_fetch_eurostat_fiscal()` (RO_DEFICIT_GDP, annual data)
@@ -107,7 +105,6 @@ Data acquisition layer for financial intelligence. Used by `src/finance/` for tr
   - `openbb` (v4+) - OpenBB unified API
   - `pandas` - Data manipulation (also used for `read_html` on cursbnr.ro)
   - `pandas-market-calendars` (>=4.3) - NYSE holiday calendar
-  - `tvDatafeed` (`git+https://github.com/rongardF/tvdatafeed.git`) - TradingView WebSocket client (rongardF fork; not on PyPI)
   - `cloudscraper==1.2.71` - Cloudflare JS challenge bypass for Trading Economics
   - `python-dotenv` - Environment configuration
 
