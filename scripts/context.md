@@ -33,6 +33,7 @@ Operational layer that orchestrates the core modules. Scripts tie together inges
   - **Auto weekly**: Runs on Sundays (after main pipeline succeeds)
   - **Auto monthly**: Runs after 4 weekly reports since last recap (DB-counted)
   - **narrative_processing** has `continue_on_failure=True` (report generated even if storylines fail)
+  - **Romania step**: dropped from `DEFAULT_STEPS` while the vertical is disabled in `config/verticals.yaml`
   - **Degraded steps** (`EXIT_DEGRADED = 3`): a step exiting 3 is recorded as `StepResult(success=True, degraded=True)`. Later steps (Romania) and the conditional weekly/monthly steps still run, but `PipelineResult.success` is False, so `main()` returns 1 and the GitHub Actions run goes red. The summary and notification list DEGRADED steps separately from FAILED ones. Only `generate_report.py --macro-first` uses exit 3 today.
   - Logs written to `logs/daily_pipeline_{run_id}.log`; old logs auto-cleaned after `PIPELINE_MAX_LOG_DAYS` (default 30)
   - Notifications: macOS `terminal-notifier`/`osascript` on local runs only (`PIPELINE_NOTIFY_ON_SUCCESS`/`_ON_FAILURE`); no email is sent by the pipeline

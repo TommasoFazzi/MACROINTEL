@@ -95,7 +95,7 @@ flowchart TD
 
     S9 --> S10
 
-    S10["**Step 11: Romania Report** ⚠️ continue_on_failure
+    S10["**Step 11: Romania Report (disabled 2026-12-24)** ⚠️ continue_on_failure
     scripts/generate_report.py --report-type romania-daily
     Romania relevance scoring + RO macro header + 1-hop graph expansion"]
 

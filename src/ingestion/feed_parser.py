@@ -42,6 +42,7 @@ except ImportError:
     SCRAPLING_STEALTH_AVAILABLE = False
 
 from ..utils.logger import get_logger
+from ..utils.verticals import is_vertical_enabled
 
 logger = get_logger(__name__)
 
@@ -284,7 +285,7 @@ class FeedParser:
             return None
 
     def _load_config(self) -> List[Dict]:
-        """Load feeds configuration from YAML file, skipping `status: unsupported` feeds."""
+        """Load feeds configuration, skipping `status: unsupported` feeds and disabled verticals."""
         try:
             with open(self.config_path, 'r', encoding='utf-8') as f:
                 config = yaml.safe_load(f)
@@ -295,7 +296,10 @@ class FeedParser:
         unsupported = [f.get('name') for f in feeds if f.get('status') == 'unsupported']
         if unsupported:
             logger.info(f"Skipping {len(unsupported)} unsupported feed(s): {', '.join(unsupported)}")
-        return [f for f in feeds if f.get('status') != 'unsupported']
+        off = [f.get('name') for f in feeds if f.get('vertical') and not is_vertical_enabled(f['vertical'])]
+        if off:
+            logger.info(f"Skipping {len(off)} feed(s) of disabled verticals: {', '.join(off)}")
+        return [f for f in feeds if f.get('status') != 'unsupported' and f.get('name') not in off]
 
     @staticmethod
     def _articles_from_listing(soup, config: Dict, feed_name: str) -> List[Dict]:

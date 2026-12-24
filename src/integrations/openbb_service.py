@@ -33,6 +33,7 @@ from pathlib import Path
 
 from ..storage.database import DatabaseManager
 from ..utils.logger import get_logger
+from ..utils.verticals import is_vertical_enabled
 
 # Load environment variables - explicitly find .env file
 # Try multiple locations
@@ -662,6 +663,8 @@ class OpenBBMarketService:
             value = None
             if config.get('fetch_category') == 'ecb':
                 continue  # saved by _save_ecb_fx() above
+            if config.get('country_code') == 'RO' and not is_vertical_enabled('romania'):
+                continue
             if is_backfill and config.get('fetch_mode') == 'quote':
                 logger.info(f"  {key}: live-quote series, no history for {target_date} — skipped")
                 continue

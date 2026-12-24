@@ -42,6 +42,7 @@ from dotenv import load_dotenv
 load_dotenv(PROJECT_ROOT / ".env", override=False)  # optional: env vars from Docker take precedence
 
 from src.utils.logger import get_logger
+from src.utils.verticals import is_vertical_enabled
 from scripts.pipeline_manifest import create_manifest, cleanup_old_manifests
 
 # Exit code meaning "completed but degraded" (scripts/generate_report.py: report
@@ -226,6 +227,8 @@ DEFAULT_STEPS = [
         continue_on_failure=True  # Romania report non blocca la pipeline globale
     ),
 ]
+if not is_vertical_enabled("romania"):
+    DEFAULT_STEPS = [s for s in DEFAULT_STEPS if s.name != "generate_romania_report"]
 
 # Conditional steps (run after main pipeline based on day of week)
 WEEKLY_REPORT_STEP = PipelineStep(
@@ -865,7 +868,7 @@ Steps (see DEFAULT_STEPS — market data is NOT here, it runs in the evening wor
      8. geocoding              - GeoNames + Gemini + Photon
      9. refresh_map_data       - Refresh map + intelligence scores
     10. generate_report        - Generate daily report
-    11. generate_romania_report- Romania daily report
+    11. generate_romania_report- Romania daily report (only if enabled in config/verticals.yaml)
     Conditional: weekly_report (Sundays), monthly_recap (after 4 weekly reports)
         """
     )

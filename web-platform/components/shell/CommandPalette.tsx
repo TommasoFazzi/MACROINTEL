@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CornerDownLeft, FileText, Globe, LayoutDashboard, Network, Search, Sparkles } from 'lucide-react';
 import { useGraphNetwork } from '@/hooks/useStories';
+import { ROMANIA_ENABLED } from '@/lib/features';
 
 type Command = {
   id: string;
@@ -69,7 +70,9 @@ export default function CommandPalette({
         { id: 'r-insights', label: 'Insights', group: 'Navigate', Icon: FileText, run: () => router.push('/insights') },
         { id: 'r-stories', label: 'Narrative Graph', group: 'Navigate', Icon: Network, run: () => router.push('/stories') },
         { id: 'r-oracle', label: 'Oracle', group: 'Navigate', Icon: Sparkles, run: () => router.push('/oracle') },
-        { id: 'r-romania', label: 'Romania', group: 'Navigate', Icon: Globe, run: () => router.push('/romania') },
+        ...(ROMANIA_ENABLED
+          ? [{ id: 'r-romania', label: 'Romania', group: 'Navigate' as const, Icon: Globe, run: () => router.push('/romania') }]
+          : []),
       ] satisfies Command[]
     ).filter((c) => !q || c.label.toLowerCase().includes(q));
 
