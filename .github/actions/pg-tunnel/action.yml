@@ -51,10 +51,15 @@ runs:
         printf '%s\n' "$KNOWN_HOSTS" >> ~/.ssh/known_hosts
         chmod 644 ~/.ssh/known_hosts
 
-        sudo apt-get install -y -q autossh \
+        # Already in the pipeline image; needed only when the job runs on the bare runner.
+        command -v autossh >/dev/null \
+          || sudo apt-get install -y -q autossh \
           || (sudo apt-get update -q && sudo apt-get install -y -q autossh)
 
+        # Explicit paths: in a job container ssh reads /root/.ssh while HOME is /github/home.
         SSH_OPTS=(
+          -i ~/.ssh/id_ed25519
+          -o UserKnownHostsFile="$HOME/.ssh/known_hosts"
           -o BatchMode=yes
           -o StrictHostKeyChecking=yes
           -o ConnectTimeout=15
