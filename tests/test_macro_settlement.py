@@ -100,14 +100,43 @@ def test_ecb_cross_rates():
 
 def test_save_ecb_fx_writes_last_sessions_only(monkeypatch):
     svc = _service()
-    data = {date(2026, 4, 1): {"EUR_USD": 1.07}, date(2026, 4, 2): {"EUR_USD": 1.08},
+    data = {date(2026, 3, 30): {"EUR_USD": 1.05}, date(2026, 3, 31): {"EUR_USD": 1.06},
+            date(2026, 4, 1): {"EUR_USD": 1.07}, date(2026, 4, 2): {"EUR_USD": 1.08},
             date(2026, 4, 7): {"EUR_USD": 1.09}, date(2026, 4, 8): {"EUR_USD": 1.10}}
     monkeypatch.setattr(obs, "fetch_ecb_fx", lambda s, e: data)
     monkeypatch.setattr(svc, "_upsert_indicator_metadata", lambda **kw: None)
     written = {}
     monkeypatch.setattr(svc, "_upsert_rows_and_recompute", lambda key, rows: written.__setitem__(key, rows))
     assert svc._save_ecb_fx(date(2026, 4, 8)) is False  # JPY/GBP/CNY missing in this stub
-    assert written["EUR_USD"] == {date(2026, 4, 2): 1.08, date(2026, 4, 7): 1.09, date(2026, 4, 8): 1.10}
+    assert written["EUR_USD"] == {date(2026, 3, 31): 1.06, date(2026, 4, 1): 1.07, date(2026, 4, 2): 1.08,
+                                  date(2026, 4, 7): 1.09, date(2026, 4, 8): 1.10}  # a trading week
+
+
+@pytest.mark.parametrize("timeouts,ok", [(0, True), (2, True), (3, False)])
+def test_fetch_ecb_fx_retries_timeouts(monkeypatch, timeouts, ok):
+    import requests
+    calls = []
+
+    class Response:
+        text = "CURRENCY,TIME_PERIOD,OBS_VALUE\nUSD,2026-12-21,1.0707\n"
+
+        def raise_for_status(self):
+            pass
+
+    def get(*a, **kw):
+        calls.append(1)
+        if len(calls) <= timeouts:
+            raise requests.ReadTimeout("slow")
+        return Response()
+
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(obs.time, "sleep", lambda s: None)
+    if ok:
+        assert obs.fetch_ecb_fx(date(2026, 12, 21), date(2026, 12, 21))[date(2026, 12, 21)]["EUR_USD"] == 1.0707
+    else:
+        with pytest.raises(requests.ReadTimeout):
+            obs.fetch_ecb_fx(date(2026, 12, 21), date(2026, 12, 21))
+    assert len(calls) == min(timeouts + 1, 3)
 
 
 def test_save_ecb_fx_api_failure(monkeypatch):

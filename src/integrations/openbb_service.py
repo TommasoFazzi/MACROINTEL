@@ -78,15 +78,25 @@ def ecb_cross_rates(per_eur: Dict[str, float]) -> Dict[str, float]:
     return out
 
 
-def fetch_ecb_fx(start: date, end: date, timeout: int = 30) -> Dict[date, Dict[str, float]]:
-    """{ECB date: {indicator_key: value}} for [start, end]. Dates without a rate are absent."""
+def fetch_ecb_fx(start: date, end: date, timeout: int = 30, attempts: int = 3) -> Dict[date, Dict[str, float]]:
+    """{ECB date: {indicator_key: value}} for [start, end]. Dates without a rate are absent.
+
+    Timeouts and connection errors are retried: the API has slow spells of a few minutes.
+    """
     import csv
     import io
     import requests
 
-    resp = requests.get(ECB_EXR_URL, params={"startPeriod": start.isoformat(),
-                                             "endPeriod": end.isoformat(), "format": "csvdata"},
-                        timeout=timeout)
+    params = {"startPeriod": start.isoformat(), "endPeriod": end.isoformat(), "format": "csvdata"}
+    for attempt in range(1, attempts + 1):
+        try:
+            resp = requests.get(ECB_EXR_URL, params=params, timeout=timeout)
+            break
+        except (requests.Timeout, requests.ConnectionError) as e:
+            if attempt == attempts:
+                raise
+            logger.warning(f"[ECB] attempt {attempt}/{attempts} failed ({type(e).__name__}), retrying")
+            time.sleep(10 * attempt)
     resp.raise_for_status()
     per_day: Dict[date, Dict[str, float]] = {}
     for row in csv.DictReader(io.StringIO(resp.text)):
@@ -805,10 +815,10 @@ class OpenBBMarketService:
                     """, (d, key, value, cfg['unit'], cfg['category']))
                 self._recompute_derived_columns(cur, indicator_key=key, country_code='US', since=min(rows))
 
-    def _save_ecb_fx(self, target_date: date, sessions: int = 3) -> bool:
+    def _save_ecb_fx(self, target_date: date, sessions: int = 5) -> bool:
         """Save the ECB FX keys for the last `sessions` ECB dates up to target_date.
 
-        Re-saving the recent dates fills any date a failed run missed. No row is written
+        Re-saving the recent dates (a trading week) fills any date a failed run missed. No row is written
         for a date the ECB did not publish (TARGET holiday).
         """
         try:
