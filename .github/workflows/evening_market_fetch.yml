@@ -30,23 +30,26 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Dependencies, models and browser come ready in the image (pipeline_image.yml): nothing
+    # is installed at run time, so a package deleted upstream cannot stop this run.
+    container:
+      image: ghcr.io/tommasofazzi/macrointel-pipeline:stable
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --shm-size=1g
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: "pip"
-
-      - name: Install market data dependencies
-        run: pip install -r requirements-market.txt
 
       - name: Setup SSH tunnel to Hetzner DB
         uses: ./.github/actions/pg-tunnel
@@ -60,9 +63,10 @@ jobs:
           DATABASE_URL: postgresql://${{ secrets.POSTGRES_USER }}:${{ secrets.POSTGRES_PASSWORD }}@127.0.0.1:5432/intelligence_ita
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
-          PYTHONPATH: ${{ github.workspace }}
           ENVIRONMENT: production
         run: |
+          # github.workspace is the host path; inside the container only the variable is right.
+          export PYTHONPATH="$GITHUB_WORKSPACE"
           mkdir -p logs
           ARGS=""
           if [ -n "${{ inputs.date }}" ]; then

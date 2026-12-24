@@ -16,6 +16,11 @@ on:
         type: boolean
         required: false
         default: false
+      check_only:
+        description: "Only check the image, the DB tunnel and the step list. Runs no step."
+        type: boolean
+        required: false
+        default: false
 
 # Shared with outage_backfill.yml: both write storylines, so one waits for the other.
 concurrency:
@@ -24,70 +29,26 @@ concurrency:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   pipeline:
     runs-on: ubuntu-latest
     timeout-minutes: 360 # 6 ore max (il NLP da solo può durare 90+ minuti)
+    # Dependencies, models and browser come ready in the image (pipeline_image.yml): nothing
+    # is installed at run time, so a package deleted upstream cannot stop this run.
+    container:
+      image: ghcr.io/tommasofazzi/macrointel-pipeline:stable
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --shm-size=1g
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: "pip"
-
-      - name: Cache HuggingFace models
-        uses: actions/cache@v4
-        id: cache-hf
-        with:
-          path: ~/.cache/huggingface/hub
-          key: hf-models-v1
-          restore-keys: hf-models-
-
-      - name: Cache Patchright Chromium
-        uses: actions/cache@v4
-        id: cache-chromium
-        with:
-          path: ~/.cache/ms-playwright
-          key: patchright-chromium-v1-${{ runner.os }}
-
-      - name: Install dependencies
-        run: |
-          # CPU-only torch first (see Dockerfile): skips the multi-GB CUDA toolkit on the runner
-          TORCH_VERSION=$(sed -n 's/^torch==\([^ #]*\).*/\1/p' requirements-prod.txt)
-          pip install --index-url https://download.pytorch.org/whl/cpu "torch==${TORCH_VERSION}+cpu"
-          pip install -r requirements-prod.txt
-          python -m spacy download xx_ent_wiki_sm
-
-      - name: Install Patchright Chromium
-        if: steps.cache-chromium.outputs.cache-hit != 'true'
-        run: python -m patchright install chromium
-
-      - name: Download sentence-transformers models
-        # Only on cold cache. When cache is warm we skip this entirely and load
-        # offline (see HF_HUB_OFFLINE in the pipeline step) — transformers otherwise
-        # phones home to /api/models on every from_pretrained and can 429 even cached.
-        if: steps.cache-hf.outputs.cache-hit != 'true'
-        env:
-          # Authenticated requests have much higher HF Hub rate limits than anonymous.
-          # Optional: pipeline still works without it, but anonymous downloads risk 429.
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          # Retry with exponential backoff: HF Hub returns transient 429s on shared CI IPs.
-          for attempt in 1 2 3 4 5; do
-            if python -c "from sentence_transformers import SentenceTransformer, CrossEncoder; SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2'); CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')"; then
-              echo "Models ready (attempt $attempt)"
-              exit 0
-            fi
-            delay=$((10 * 2 ** (attempt - 1)))
-            echo "HF download failed (attempt $attempt). Retrying in ${delay}s..."
-            sleep "$delay"
-          done
-          echo "ERROR: HF model download failed after 5 attempts"
-          exit 1
 
       - name: Setup SSH tunnel to Hetzner DB
         uses: ./.github/actions/pg-tunnel
@@ -96,7 +57,21 @@ jobs:
           ssh_key: ${{ secrets.VPS_SSH_KEY }}
           known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
 
+      - name: Check only
+        if: inputs.check_only
+        env:
+          GEMINI_API_KEY: check
+          DATABASE_URL: postgresql://check
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          # github.workspace is the host path; inside the container only the variable is right.
+          export PYTHONPATH="$GITHUB_WORKSPACE"
+          python scripts/check_pipeline_image.py
+          python scripts/daily_pipeline.py --dry-run
+
       - name: Run pipeline
+        if: ${{ !inputs.check_only }}
         env:
           DATABASE_URL: postgresql://${{ secrets.POSTGRES_USER }}:${{ secrets.POSTGRES_PASSWORD }}@127.0.0.1:5432/intelligence_ita
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -105,8 +80,7 @@ jobs:
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
-          PYTHONPATH: ${{ github.workspace }}
-          # Models are already cached/downloaded above. Force fully-offline HF loads so
+          # Models are in the image. Force fully-offline HF loads so
           # transformers never calls /api/models (model_info) — that call 429s on shared
           # CI IPs even when files are cached, and would kill the long pipeline run.
           HF_HUB_OFFLINE: "1"
@@ -121,6 +95,7 @@ jobs:
           # Clears today's ingestion_seen_links rows before selection (src/ingestion/pipeline.py).
           INGESTION_RETRY_RUN: ${{ github.event.inputs.retry_ingestion }}
         run: |
+          export PYTHONPATH="$GITHUB_WORKSPACE"
           mkdir -p logs reports data
           python scripts/daily_pipeline.py
 
@@ -131,8 +106,7 @@ jobs:
         if: always()
         env:
           DATABASE_URL: postgresql://${{ secrets.POSTGRES_USER }}:${{ secrets.POSTGRES_PASSWORD }}@127.0.0.1:5432/intelligence_ita
-          PYTHONPATH: ${{ github.workspace }}
-        run: python scripts/check_source_freshness.py
+        run: PYTHONPATH="$GITHUB_WORKSPACE" python scripts/check_source_freshness.py
 
       - name: Upload logs as artifact
         if: always()
