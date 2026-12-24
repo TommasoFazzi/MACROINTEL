@@ -18,6 +18,10 @@ on:
         description: 'Target date (YYYY-MM-DD). Leave empty for today.'
         required: false
         type: string
+      end_date:
+        description: 'With date: recover every weekday from date to end_date (YYYY-MM-DD), oldest first.'
+        required: false
+        type: string
       force:
         description: 'Force re-fetch even if data already exists for the date'
         required: false
@@ -63,6 +67,9 @@ jobs:
           ARGS=""
           if [ -n "${{ inputs.date }}" ]; then
             ARGS="$ARGS --date ${{ inputs.date }}"
+          fi
+          if [ -n "${{ inputs.end_date }}" ]; then
+            ARGS="$ARGS --end-date ${{ inputs.end_date }}"
           fi
           if [ "${{ inputs.force }}" = "true" ]; then
             ARGS="$ARGS --force"

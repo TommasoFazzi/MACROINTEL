@@ -13,7 +13,7 @@ Replaces the legacy StoryManager with a multi-stage pipeline:
 import os
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Dict, Optional, Tuple, Any, Set
 from collections import defaultdict
@@ -219,18 +219,41 @@ class NarrativeProcessor:
     # PUBLIC INTERFACE
     # =========================================================================
 
-    def process_daily_batch(self, days: int = 1, dry_run: bool = False) -> Dict[str, Any]:
+    # Set by process_daily_batch(as_of=...) while an outage day is replayed; None = wall clock.
+    _as_of: Optional[datetime] = None
+
+    def _now(self) -> datetime:
+        # Naive, like storylines.last_update (TIMESTAMP, UTC in prod)
+        return self._as_of.astimezone(timezone.utc).replace(tzinfo=None) if self._as_of else datetime.now()
+
+    def _clock_sql(self, sql: str) -> str:
+        """Pin NOW()/CURRENT_DATE to the replayed day; returns the SQL unchanged in normal runs."""
+        if self._as_of is None:
+            return sql
+        utc = self._as_of.astimezone(timezone.utc)
+        return (sql.replace("NOW()", f"TIMESTAMPTZ '{utc.isoformat()}'")
+                   .replace("CURRENT_DATE", f"DATE '{utc.date().isoformat()}'"))
+
+    def process_daily_batch(
+        self, days: int = 1, dry_run: bool = False, as_of: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
         """
         Main orchestrator. Called by the daily pipeline after load_to_database.
 
         Args:
             days: Time window for fetching unassigned articles
             dry_run: If True, analyze without writing to DB
+            as_of: Timezone-aware clock for replaying a missed day (scripts/backfill_outage.py).
+                Matching penalty, lifecycle rules and timestamps use it, so storylines
+                do not look `gap` days silent after an outage. Replay days in order.
 
         Returns:
             Stats dict with counters for each stage
         """
-        logger.info(f"=== Narrative Processing (days={days}, dry_run={dry_run}) ===")
+        if as_of is not None and as_of.tzinfo is None:
+            raise ValueError("as_of must be timezone-aware")
+        self._as_of = as_of
+        logger.info(f"=== Narrative Processing (days={days}, dry_run={dry_run}, as_of={as_of}) ===")
         start_time = time.time()
         stats = {
             'articles_loaded': 0,
@@ -253,6 +276,7 @@ class NarrativeProcessor:
             days=days,
             exclude_assigned=True,
             exclude_orphan_pool=self.LINK_COUNT_FIX,
+            **({'as_of': as_of} if as_of else {}),
         )
         stats['articles_loaded'] = len(articles)
 
@@ -482,7 +506,7 @@ class NarrativeProcessor:
             entity_boost=self.ENTITY_BOOST,
             entity_jaccard_threshold=self.ENTITY_JACCARD_THRESHOLD,
         )
-        scores = sd.score_candidates(event, active_storylines, datetime.now(), params)
+        scores = sd.score_candidates(event, active_storylines, self._now(), params)
         best = sd.select_match(scores, self.MATCH_THRESHOLD)
         if best is None:
             return None
@@ -551,7 +575,7 @@ class NarrativeProcessor:
                 momentum_bump = sd.momentum_bump(len(event['article_ids']))
                 new_status = sd.promote_status(current_status, new_count)
 
-                cur.execute("""
+                cur.execute(self._clock_sql("""
                     UPDATE storylines SET
                         current_embedding = %s::vector,
                         key_entities = %s,
@@ -560,7 +584,7 @@ class NarrativeProcessor:
                         narrative_status = %s,
                         last_update = NOW()
                     WHERE id = %s
-                """, (
+                """), (
                     drifted.tolist(),
                     Json(merged_entities),
                     new_count,
@@ -653,18 +677,18 @@ class NarrativeProcessor:
             with self.db.get_connection() as conn:
                 with conn.cursor() as cur:
                     # Create storyline
-                    cur.execute("""
+                    cur.execute(self._clock_sql("""
                         INSERT INTO storylines (
                             title, summary, original_embedding, current_embedding,
                             key_entities, category, narrative_status, status,
-                            start_date, last_update, article_count, momentum_score
+                            start_date, last_update, created_at, article_count, momentum_score
                         ) VALUES (
                             %s, NULL, %s::vector, %s::vector,
                             %s, %s, 'emerging', 'ACTIVE',
-                            CURRENT_DATE, NOW(), %s, 0.5
+                            CURRENT_DATE, NOW(), NOW(), %s, 0.5
                         )
                         RETURNING id
-                    """, (
+                    """), (
                         title,
                         centroid.tolist(), centroid.tolist(),
                         Json(top_entities), category,
@@ -719,12 +743,12 @@ class NarrativeProcessor:
                             if not self._is_garbage_entity(self._clean_entity(e))
                         ]
 
-                        cur.execute("""
+                        cur.execute(self._clock_sql("""
                             INSERT INTO orphan_events (
                                 article_ids, representative_title,
-                                centroid_embedding, key_entities, category
-                            ) VALUES (%s, %s, %s::vector, %s, %s)
-                        """, (
+                                centroid_embedding, key_entities, category, created_at
+                            ) VALUES (%s, %s, %s::vector, %s, %s, NOW())
+                        """), (
                             event['article_ids'],
                             event.get('representative_title', '')[:200],
                             embedding.tolist(),
@@ -762,7 +786,7 @@ class NarrativeProcessor:
             with self.db.get_connection() as conn:
                 with conn.cursor() as cur:
                     # 1. Expire old orphans (14 days)
-                    cur.execute(ORPHAN_EXPIRY_SQL)
+                    cur.execute(self._clock_sql(ORPHAN_EXPIRY_SQL))
                     result['expired'] = cur.rowcount
                     if result['expired']:
                         logger.info(f"Orphan pool: expired {result['expired']} stale orphans (>14 days)")
@@ -1333,7 +1357,7 @@ ENTITIES: [5-10 key proper nouns — People, Organizations, Locations — comma-
 
         with self.db.get_connection() as conn:
             with conn.cursor() as cur:
-                cur.execute(DECAY_RULE_1_SQL, (self.MOMENTUM_DECAY_FACTOR,))
+                cur.execute(self._clock_sql(DECAY_RULE_1_SQL), (self.MOMENTUM_DECAY_FACTOR,))
                 stats['rule_1'] = cur.rowcount
 
                 # Rule 2: Active with low momentum → stabilized
@@ -1341,18 +1365,18 @@ ENTITIES: [5-10 key proper nouns — People, Organizations, Locations — comma-
                 stats['rule_2'] = cur.rowcount
 
                 # Rule 3: Stabilized for 30 days → archived
-                cur.execute(DECAY_RULE_3_SQL)
+                cur.execute(self._clock_sql(DECAY_RULE_3_SQL))
                 stats['rule_3'] = cur.rowcount
 
                 # Rule 4: Emerging for 5 days without reaching 3 articles → archived
-                cur.execute(DECAY_RULE_4_SQL)
+                cur.execute(self._clock_sql(DECAY_RULE_4_SQL))
                 stats['rule_4'] = cur.rowcount
 
                 # Rule 5: Emerging with no activity for EMERGING_TTL_DAYS → archived,
                 # with no article_count predicate (see DECAY_RULE_5_SQL). Runs after
                 # rule_4 so small stale rows are still counted by rule_4 and this
                 # counter measures only what previously escaped entirely.
-                cur.execute(DECAY_RULE_5_SQL, (self.EMERGING_TTL_DAYS,))
+                cur.execute(self._clock_sql(DECAY_RULE_5_SQL), (self.EMERGING_TTL_DAYS,))
                 stats['rule_5'] = cur.rowcount
 
                 # reverse_promo placeholder — implemented in Phase 2F (task 2.13)

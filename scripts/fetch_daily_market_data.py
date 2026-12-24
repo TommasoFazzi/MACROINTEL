@@ -112,7 +112,9 @@ def fetch_macro_data(target_date: date, dry_run: bool = False, force: bool = Fal
 
         # Fetch Romania indicators (EUR_RON, BNR_RATE, ROBOR_3M, RO_10Y_YIELD, etc.)
         logger.info("\nFetching macro indicators (Romania)...")
-        if not dry_run:
+        if (date.today() - target_date).days > 1:
+            logger.info("  Skipped: Romania sources return today's value, not the one of a past date")
+        elif not dry_run:
             ro_success = service.fetch_ro_indicators(target_date)
             if not ro_success:
                 logger.warning("Romania macro fetch: partial or failed — check logs above")
@@ -215,6 +217,13 @@ def main():
     )
 
     parser.add_argument(
+        '--end-date',
+        type=str,
+        default=None,
+        help='With --date: fetch every weekday from --date to this date, oldest first (outage recovery)'
+    )
+
+    parser.add_argument(
         '--backfill',
         type=int,
         default=0,
@@ -254,6 +263,17 @@ def main():
     else:
         target_date = get_market_close_date()
         logger.info(f"Auto-detected market close date: {target_date}")
+
+    if args.end_date:
+        if not args.date:
+            parser.error('--end-date needs --date')
+        end_date = datetime.strptime(args.end_date, '%Y-%m-%d').date()
+        # Oldest first: derived columns (previous_value, moving averages) are computed at insert
+        # time from the rows before each date.
+        days = [target_date + timedelta(days=i) for i in range((end_date - target_date).days + 1)]
+        failed = [d for d in days if not fetch_macro_data(d, args.dry_run, args.force)]
+        logger.info(f"RANGE COMPLETE: {len(days) - len(failed)}/{len(days)} days ok, failed: {failed or 'none'}")
+        return 1 if failed or not days else 0
 
     # Run backfill or single-day fetch
     if args.backfill > 0:

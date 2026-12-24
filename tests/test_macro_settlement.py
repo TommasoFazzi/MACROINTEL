@@ -1,7 +1,7 @@
 """Evening macro fetch: settlement refresh, ECB FX, NYSE holiday rule, no fallback with invented dates."""
 import sys
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -154,12 +154,29 @@ def test_holiday_skips_futures_indices_vix_dxy(monkeypatch):
     assert not {"EURUSD=X", "JPY=X", "GBPUSD=X", "CNY=X"} & set(yf_calls)  # ECB keys not read from Yahoo
 
 
+def _set_today(monkeypatch, today):
+    class FakeDate(date):
+        @classmethod
+        def today(cls):
+            return today
+    monkeypatch.setattr(obs, "date", FakeDate)
+
+
 def test_no_fallback_save_when_yahoo_fails(monkeypatch):
     svc, saved, yf_calls, quotes = _ensure_setup(monkeypatch, nyse_open=True, yf_result=lambda s, d: None)
+    _set_today(monkeypatch, TUE)
     svc.ensure_daily_macro_data(TUE)
     assert quotes == ["USD_CNH"]  # only the declared quote series uses the live quote
     assert [k for k, _ in saved] == ["USD_CNH"]
     assert saved[0][1] == TUE
+
+
+def test_live_quote_is_not_saved_under_a_past_date(monkeypatch):
+    svc, saved, _, quotes = _ensure_setup(monkeypatch, nyse_open=True, yf_result=lambda s, d: (1.0, d))
+    _set_today(monkeypatch, TUE + timedelta(days=5))
+    svc.ensure_daily_macro_data(TUE)
+    assert quotes == [] and "USD_CNH" not in {k for k, _ in saved}
+    assert "SP500" in {k for k, _ in saved}
 
 
 # ---------------------------------------------------------------------------
