@@ -103,6 +103,18 @@ def test_run_selects_new_and_records_after_extraction(make_pipeline):
     assert [a['link'] for a in db.record_seen_links.call_args.args[0]] == ['https://x/new']
 
 
+def test_inside_the_daily_pipeline_links_wait_for_the_load_step(make_pipeline, tmp_path, monkeypatch):
+    from scripts.pipeline_manifest import create_manifest, read_manifest
+    monkeypatch.setattr("scripts.pipeline_manifest.MANIFESTS_DIR", tmp_path)
+    monkeypatch.setenv("PIPELINE_MANIFEST_PATH", str(create_manifest("t")))
+    db = _db()
+    p = make_pipeline(db)
+    _run(p, [_item('https://x/new', datetime.now())])
+    p._write_manifest(tmp_path / 'out.json', 1)
+    db.record_seen_links.assert_not_called()  # an NLP or load failure must leave them selectable
+    assert [i['link'] for i in read_manifest()['steps']['ingestion']['links_to_record']] == ['https://x/new']
+
+
 def test_lookup_failure_falls_back_to_24h_and_warns(make_pipeline):
     db = _db()
     db.get_attempted_links.side_effect = psycopg2.OperationalError("down")

@@ -19,9 +19,34 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.storage.database import DatabaseManager
 from src.utils.logger import get_logger
-from scripts.pipeline_manifest import get_step_output, write_step, get_manifest_path
+from scripts.pipeline_manifest import get_step_output, read_manifest, write_step, get_manifest_path
 
 logger = get_logger(__name__)
+
+EXIT_DEGRADED = 3  # same contract as generate_report.py: done, but the run must end red
+MAX_FAILED_SHARE = 0.05  # above this share of database errors the step is degraded
+
+
+def record_attempted_links(db: DatabaseManager, failed_links: list) -> None:
+    """Record the links ingestion selected, now that their articles are stored.
+
+    Links whose insert failed are left out, so the next run selects them again.
+    """
+    step = ((read_manifest() or {}).get("steps") or {}).get("ingestion") or {}
+    failed = set(failed_links)
+    items = [i for i in step.get("links_to_record") or [] if i["link"] not in failed]
+    try:
+        logger.info(f"Recorded {db.record_seen_links(items)} new attempted links")
+    except Exception as e:
+        logger.error(f"Recording attempted links failed, the next run may extract them again: {e}")
+
+
+def load_exit_code(stats: dict) -> int:
+    """0 = fine, EXIT_DEGRADED = many database errors, 1 = the database took nothing."""
+    failed, stored = stats.get("failed", 0), stats.get("saved", 0) + stats.get("skipped", 0)
+    if failed and not stored:
+        return 1
+    return EXIT_DEGRADED if failed > MAX_FAILED_SHARE * (failed + stored) else 0
 
 
 def find_latest_nlp_file() -> Path:
@@ -164,6 +189,8 @@ def main():
         logger.error(f"Failed to save articles: {e}")
         return 1
 
+    record_attempted_links(db, save_stats["failed_links"])
+
     # Get database statistics
     logger.info("\n[STEP 6] Retrieving database statistics...")
     try:
@@ -181,6 +208,7 @@ def main():
     logger.info(f"  Articles saved: {save_stats.get('saved', 0)}")
     logger.info(f"  Articles skipped (duplicates): {save_stats.get('skipped', 0)}")
     logger.info(f"  Articles with errors: {save_stats.get('errors', 0)}")
+    logger.info(f"  Database errors: {save_stats.get('failed', 0)}")
     logger.info(f"  Total chunks inserted: {save_stats.get('total_chunks', 0)}")
 
     if db_stats:
@@ -200,11 +228,16 @@ def main():
         "input_file": str(file_path),
         "articles_saved": save_stats.get("saved", 0),
         "articles_skipped": save_stats.get("skipped", 0),
+        "articles_failed": save_stats.get("failed", 0),
         "total_chunks": save_stats.get("total_chunks", 0),
     })
 
-    logger.info("\n✓ All done!")
-    return 0
+    exit_code = load_exit_code(save_stats)
+    if exit_code:
+        logger.error(f"{save_stats['failed']} articles hit a database error (exit {exit_code})")
+    else:
+        logger.info("\n✓ All done!")
+    return exit_code
 
 
 if __name__ == "__main__":

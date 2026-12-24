@@ -17,6 +17,11 @@ on:
         required: false
         default: false
 
+# Shared with outage_backfill.yml: both write storylines, so one waits for the other.
+concurrency:
+  group: storyline-writers
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

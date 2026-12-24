@@ -50,7 +50,7 @@ Operational layer that orchestrates the core modules. Scripts tie together inges
   - `--dry-run` - Validate without DB writes
   - `--verbose` - Enable DEBUG logging
 - `check_pipeline_image.py` - Offline check of the pipeline image before it is published (`.github/workflows/pipeline_image.yml`): imports every step's module, loads the models, starts Chromium. Add new pipeline steps to `STEP_MODULES`
-- `load_to_database.py` - Load processed articles to PostgreSQL
+- `load_to_database.py` - Load processed articles to PostgreSQL. Then records the links ingestion selected (`links_to_record` in the manifest), except those whose insert failed, so an NLP or load failure costs no article: the next run selects them again. Exit 1 = the database took nothing, 3 = more than 5% database errors (degraded)
 - `send_report_email.py` - **Report email, manual only** (automatic sending removed 2026-11; kept as code): fetches today's reports from DB, converts markdown → HTML → PDF (weasyprint), sends a single HTML email with both PDF attachments to all recipients in `config/report_recipients.yaml` via Brevo SMTP.
   - `--dry-run` - Render without sending (prints preview to log)
   - `--date YYYY-MM-DD` - Target date (default: today)

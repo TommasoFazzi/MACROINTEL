@@ -569,3 +569,19 @@ def test_fusion_keyword_only_chunk_carries_source_type(db_manager, fusion):
     by_id = {r['chunk_id']: r for r in fused}
     assert by_id[2]['source_type'] == 'Ufficiale/Gov'
     assert by_id[2]['authority_score'] == 4.0
+
+
+def test_batch_save_tells_database_errors_from_duplicates(db_manager):
+    """A database error used to be counted as a skipped duplicate, so an outage looked fine."""
+    articles = [{'title': t, 'link': f'https://x/{t}', 'nlp_processing': {'success': True}, 'nlp_data': {}}
+                for t in ('ok', 'dup', 'boom')]
+
+    def save(article, **kwargs):
+        if article['title'] == 'boom':
+            raise RuntimeError('connection lost')
+        return 1 if article['title'] == 'ok' else None
+
+    with patch.object(db_manager, 'save_article', side_effect=save):
+        stats = db_manager.batch_save(articles)
+    assert (stats['saved'], stats['skipped'], stats['failed']) == (1, 1, 1)
+    assert stats['failed_links'] == ['https://x/boom']

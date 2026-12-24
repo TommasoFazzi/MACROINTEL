@@ -28,7 +28,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: outage-backfill
+  group: storyline-writers  # shared with pipeline.yml
+  cancel-in-progress: false
 
 jobs:
   articles:
