@@ -315,11 +315,12 @@ def newest(pattern: str) -> Path:
 
 
 def run_articles(window: Window, list_only: bool, limit: Optional[int]) -> int:
-    from src.ingestion.pipeline import IngestionPipeline, _is_off_topic
+    from src.ingestion.pipeline import IngestionPipeline, _is_off_topic, _load_romania_source_names
 
     parser = FeedParser(str(project_root / 'config/feeds.yaml'))
-    # The Romania vertical is being retired: do not recover it
-    feeds = {f['name']: f for f in parser.feeds_config if not str(f.get('subcategory', '')).startswith('romania')}
+    # The Romania vertical is being retired: do not recover it (CEPA and OSW are regional, they stay)
+    romania = _load_romania_source_names()
+    feeds = {f['name']: f for f in parser.feeds_config if f['name'] not in romania}
     parser.feeds_config = list(feeds.values())
 
     items = [i for i in collect(window, feeds, parser) if not _is_off_topic(i['title'])]
