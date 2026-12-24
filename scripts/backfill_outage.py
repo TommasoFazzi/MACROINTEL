@@ -106,7 +106,8 @@ def days_of(window: Window) -> List[date]:
 
 
 def title_from_slug(url: str) -> str:
-    return url.rstrip('/').rsplit('/', 1)[-1].replace('-', ' ').capitalize()
+    slug = re.sub(r'/\d+/?$', '', url).rstrip('/').rsplit('/', 1)[-1]  # Defense One: .../slug/417984/
+    return slug.replace('-', ' ').capitalize()
 
 
 # ---------------------------------------------------------------------------
@@ -225,7 +226,7 @@ def collect_middleeasteye(window: Window) -> List[Item]:
 
 def collect_defenseone(window: Window) -> List[Item]:
     body = fetch('https://www.defenseone.com/sitemap-posts.xml')
-    return [make_item('Defense One - All Content', link, title_from_slug(re.sub(r'/\d+/?$', '', link)),
+    return [make_item('Defense One - All Content', link, title_from_slug(link),
                       datetime.fromisoformat(day) + timedelta(hours=12))
             for link, day in re.findall(r'<loc>([^<]+)</loc>\s*<lastmod>(\d{4}-\d\d-\d\d)', body)
             if re.search(r'/20\d\d/\d\d/', link)]

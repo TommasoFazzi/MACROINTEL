@@ -46,8 +46,9 @@ def test_undated_archive_items_follow_the_page_date(page, kept):
 
 
 @pytest.mark.unit
-def test_slug_title_is_replaced_by_the_page_title():
-    article = _article(title='Some long slug', full_content={'title': 'Real title'})
+@pytest.mark.parametrize("link", ['https://x.org/news/some-long-slug', 'https://x.org/2026/12/some-long-slug/417984/'])
+def test_slug_title_is_replaced_by_the_page_title(link):
+    article = _article(link=link, title=bo.title_from_slug(link), full_content={'title': 'Real title'})
     assert bo.settle_page_metadata(article, WINDOW)
     assert article['title'] == 'Real title'
 
