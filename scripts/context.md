@@ -49,6 +49,7 @@ Operational layer that orchestrates the core modules. Scripts tie together inges
   - `--days N` - Look back N days for unassigned articles
   - `--dry-run` - Validate without DB writes
   - `--verbose` - Enable DEBUG logging
+- `check_pipeline_image.py` - Offline check of the pipeline image before it is published (`.github/workflows/pipeline_image.yml`): imports every step's module, loads the models, starts Chromium. Add new pipeline steps to `STEP_MODULES`
 - `load_to_database.py` - Load processed articles to PostgreSQL
 - `send_report_email.py` - **Report email, manual only** (automatic sending removed 2026-11; kept as code): fetches today's reports from DB, converts markdown → HTML → PDF (weasyprint), sends a single HTML email with both PDF attachments to all recipients in `config/report_recipients.yaml` via Brevo SMTP.
   - `--dry-run` - Render without sending (prints preview to log)

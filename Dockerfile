@@ -1,4 +1,6 @@
-FROM python:3.12-slim-bookworm
+# Stages: deps → pipeline (GitHub Actions jobs, see .github/workflows/pipeline_image.yml)
+#              → app (production backend; last, so a plain `docker build` still builds it)
+FROM python:3.12-slim-bookworm AS deps
 
 # System deps for psycopg2, lxml, spaCy + weasyprint (PDF rendering)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -38,6 +40,22 @@ RUN python -c "from sentence_transformers import CrossEncoder; \
 
 # Pre-trigger OpenBB auto-build as root so .build.lock is writable at runtime
 RUN python -c "from openbb import obb" || true
+
+# ---------------------------------------------------------------------------
+# Daily pipeline and market fetch: dependencies, models, browser and tunnel tools.
+# No application code: the job checks the repo out. Actions sets HOME=/github/home,
+# so models and browser live in fixed paths instead of ~/.cache.
+# ---------------------------------------------------------------------------
+FROM deps AS pipeline
+ENV HF_HOME=/opt/huggingface PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+RUN mv /root/.cache/huggingface /opt/huggingface && \
+    apt-get update && apt-get install -y --no-install-recommends \
+    openssh-client autossh postgresql-client procps iproute2 && \
+    python -m patchright install --with-deps chromium && \
+    rm -rf /var/lib/apt/lists/*
+
+# ---------------------------------------------------------------------------
+FROM deps AS app
 
 # Copy application code
 COPY src/ ./src/
