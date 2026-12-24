@@ -73,7 +73,7 @@ class BaseLLMClient(ABC):
 class GeminiClient(BaseLLMClient):
     """Wraps google-generativeai SDK."""
 
-    def __init__(self, model: str, timeout: int) -> None:
+    def __init__(self, model: str, timeout: int, fallback_model: str | None = None) -> None:
         import google.generativeai as genai
         api_key = os.environ.get("GEMINI_API_KEY", "").strip()
         if not api_key:
@@ -81,7 +81,31 @@ class GeminiClient(BaseLLMClient):
         genai.configure(api_key=api_key)
         self._model_name = model
         self._timeout = timeout
+        self._fallback_model = fallback_model
+        self._last_model = model
         self._genai = genai
+
+    @property
+    def model_name(self) -> str:
+        """The model that served the last call (the fallback, if it had to step in)."""
+        return self._last_model
+
+    def _generate_content(self, prompt: str, request_options: dict, **model_kwargs: Any) -> Any:
+        """Call the model; if Google reports it retired or unavailable, call the fallback model once."""
+        from google.api_core import exceptions as gexc
+
+        def call(name: str) -> Any:
+            self._last_model = name
+            model = self._genai.GenerativeModel(name, **model_kwargs)
+            return model.generate_content(prompt, request_options=request_options)
+
+        try:
+            return call(self._model_name)
+        except (gexc.NotFound, gexc.ServerError, gexc.ResourceExhausted, gexc.RetryError) as e:
+            if not self._fallback_model:
+                raise
+            logger.error(f"{self._model_name} failed ({type(e).__name__}: {e}); using {self._fallback_model}")
+            return call(self._fallback_model)
 
     def generate(
         self,
@@ -110,14 +134,11 @@ class GeminiClient(BaseLLMClient):
             generation_config["response_mime_type"] = "application/json"
 
         system_instruction = system or None
-        model = self._genai.GenerativeModel(
-            self._model_name,
+        response = self._generate_content(
+            prompt,
+            {"timeout": self._timeout},
             system_instruction=system_instruction,
             generation_config=generation_config,
-        )
-        response = model.generate_content(
-            prompt,
-            request_options={"timeout": self._timeout},
         )
         return response.text
 
@@ -137,12 +158,8 @@ class GeminiClient(BaseLLMClient):
         raise_on_truncation: if True, raises RuntimeError when finish_reason is MAX_TOKENS
         so callers can preserve existing data instead of storing partial output.
         """
-        model = self._genai.GenerativeModel(
-            self._model_name,
-            generation_config=generation_config,
-        )
         opts = request_options if request_options is not None else {"timeout": self._timeout}
-        response = model.generate_content(prompt, request_options=opts)
+        response = self._generate_content(prompt, opts, generation_config=generation_config)
         if raise_on_truncation and response.candidates:
             finish_reason = response.candidates[0].finish_reason
             if finish_reason.name == "MAX_TOKENS":
@@ -441,7 +458,7 @@ class LLMFactory:
         timeout = timeout or tier_cfg.get("timeout", 60)
 
         if provider == "gemini":
-            return GeminiClient(model=model, timeout=timeout)
+            return GeminiClient(model=model, timeout=timeout, fallback_model=tier_cfg.get("fallback_model"))
 
         if provider == "anthropic":
             return ClaudeClient(model=model, timeout=timeout)

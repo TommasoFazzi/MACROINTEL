@@ -69,7 +69,16 @@ runs:
         # to go on. This surfaces the actual reason (auth, host key, host down,
         # server OOM so sshd cannot fork) in the job log.
         echo "--- preflight ssh ---"
-        if ! ssh "${SSH_OPTS[@]}" "$SSH_USER@$HOST" 'echo preflight-ok; uptime; free -h'; then
+        # Five attempts over ~2.5 min: one dropped connection must not cost the day's run.
+        for attempt in 1 2 3 4 5; do
+          if ssh "${SSH_OPTS[@]}" "$SSH_USER@$HOST" 'echo preflight-ok; uptime; free -h'; then
+            preflight=ok
+            break
+          fi
+          echo "ssh attempt $attempt/5 failed"
+          if (( attempt < 5 )); then sleep $((attempt * 15)); fi
+        done
+        if [ "${preflight:-}" != ok ]; then
           echo "ERROR: cannot reach $SSH_USER@$HOST over SSH — see the error above."
           echo "Usual suspects: VPS out of memory (sshd cannot complete the handshake),"
           echo "host key rotated (VPS_KNOWN_HOSTS stale), key revoked, or host down."

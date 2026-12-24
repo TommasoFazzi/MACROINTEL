@@ -35,6 +35,7 @@ Central persistence layer between the processing pipeline and intelligence gener
   - `batch_save()` - Bulk insert with bulk dedup pre-check: pre-loads existing links + content_hashes in 2 queries (instead of 2 per-article DB queries), eliminating N+1 round-trips. Falls back to per-article checks if bulk pre-check fails. Auto-populates `source_id` and `domain` via source cache.
   - **Ingestion attempted links (migration 049)** — errors propagate, the ingestion pipeline decides how to degrade:
     - `get_attempted_links(links) -> set` - one query, `articles.link` UNION `ingestion_seen_links.link` with `= ANY(%s)`
+    - `batch_save()` returns `failed` / `failed_links` for database errors (until 2026-12 they were counted as `skipped` duplicates)
     - `record_seen_links(items)` - `execute_values` insert of `(link, source)`, `ON CONFLICT (link) DO NOTHING`
     - `prune_seen_links(days=30)` / `clear_seen_links_since(ts)` - retention prune; same-day re-run (`INGESTION_RETRY_RUN`)
   - `semantic_search()` - Vector similarity search on chunks with filters
