@@ -135,7 +135,7 @@ DEFAULT_STEPS = [
         name="ingestion",
         command="python -m src.ingestion.pipeline",
         description="Fetch e parsing degli RSS feeds",
-        timeout_seconds=900,  # 15 min
+        timeout_seconds=1800,  # 30 min: worst rate seen 1.5s/article x 600 cap = 15 min
         continue_on_failure=False,
         # libxml2 can abort the process under concurrent parsing (2026-10-13:
         # "free(): invalid pointer"). Ingestion is idempotent (dedup), so retry once.
@@ -150,14 +150,14 @@ DEFAULT_STEPS = [
         name="nlp_processing",
         command="python scripts/process_nlp.py",
         description="Elaborazione NLP degli articoli",
-        timeout_seconds=3600,  # 60 min — bullet gen degrada a ~8s/article su 504 Gemini
+        timeout_seconds=7200,  # 120 min: bullet gen degrades to ~8s/article on Gemini 504s, x 600 cap = 80 min
         continue_on_failure=False
     ),
     PipelineStep(
         name="load_to_database",
         command="python scripts/load_to_database.py",
         description="Caricamento articoli nel database",
-        timeout_seconds=1200,  # 20 min (raised from 10 min: ~1.65s/article × 400+ articles needs headroom)
+        timeout_seconds=2400,  # 40 min: up to 1.9s/article x 600 cap = 19 min
         continue_on_failure=False
     ),
     PipelineStep(
@@ -202,7 +202,7 @@ DEFAULT_STEPS = [
         command="python scripts/generate_report.py --macro-first --skip-article-signals"
                 + _report_time_window_flags(),
         description="Generazione report giornaliero",
-        timeout_seconds=900,  # 15 min
+        timeout_seconds=1800,  # 30 min: room for the T1 fallback model after a T1 timeout
         continue_on_failure=False
     ),
     PipelineStep(

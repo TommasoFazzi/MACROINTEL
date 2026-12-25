@@ -370,7 +370,8 @@ class DatabaseManager:
 
     def save_article(self, article: Dict[str, Any],
                      _known_links: Optional[set] = None,
-                     _known_hashes: Optional[set] = None) -> Optional[int]:
+                     _known_hashes: Optional[set] = None,
+                     _raise_errors: bool = False) -> Optional[int]:
         """
         Save a single processed article with its chunks and embeddings.
 
@@ -378,6 +379,7 @@ class DatabaseManager:
             article: Article dictionary with nlp_data
             _known_links: Optional pre-loaded set of existing article links (skips DB link check)
             _known_hashes: Optional pre-loaded set of existing content hashes in last 7 days (skips DB hash check)
+            _raise_errors: Re-raise database errors, so batch_save() can tell them from duplicates
 
         Returns:
             Article ID if saved successfully, None if skipped (duplicate or error)
@@ -551,9 +553,11 @@ class DatabaseManager:
 
         except Exception as e:
             logger.error(f"Error saving article '{article.get('title', 'Unknown')[:50]}...': {e}")
+            if _raise_errors:
+                raise
             return None
 
-    def batch_save(self, articles: List[Dict]) -> Dict[str, int]:
+    def batch_save(self, articles: List[Dict]) -> Dict[str, Any]:
         """
         Save multiple articles in batch.
 
@@ -570,6 +574,8 @@ class DatabaseManager:
             "saved": 0,
             "skipped": 0,
             "errors": 0,
+            "failed": 0,
+            "failed_links": [],
             "total_chunks": 0
         }
 
@@ -618,9 +624,17 @@ class DatabaseManager:
         # -------------------------------------------------------------------------
 
         for i, article in enumerate(articles):
-            article_id = self.save_article(article, _known_links=known_links, _known_hashes=known_hashes)
+            failed = False
+            try:
+                article_id = self.save_article(article, _known_links=known_links,
+                                               _known_hashes=known_hashes, _raise_errors=True)
+            except Exception:  # already logged by save_article
+                article_id, failed = None, True
 
-            if article_id is not None:
+            if failed:
+                stats["failed"] += 1
+                stats["failed_links"].append(article.get('link'))
+            elif article_id is not None:
                 stats["saved"] += 1
                 chunks_count = len(article.get('nlp_data', {}).get('chunks', []))
                 stats["total_chunks"] += chunks_count
@@ -643,7 +657,8 @@ class DatabaseManager:
 
         logger.info(f"✓ Batch save complete: {stats['saved']} saved, "
                    f"{stats['skipped']} skipped (duplicates), "
-                   f"{stats['errors']} errors (no NLP data)")
+                   f"{stats['errors']} errors (no NLP data), "
+                   f"{stats['failed']} database errors")
         logger.info(f"  Total chunks inserted: {stats['total_chunks']}")
 
         return stats
