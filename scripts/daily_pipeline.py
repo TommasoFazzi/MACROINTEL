@@ -168,27 +168,13 @@ DEFAULT_STEPS = [
         continue_on_failure=True  # Report generato anche senza storyline
     ),
     PipelineStep(
-        name="community_detection",
-        # No CLI flags: defaults come from config/narrative_clustering.yaml
-        # (min_weight=0.05, resolution=0.8). The legacy hardcoded --min-weight=0.25
-        # silently overrode the config and was producing 110+ over-fragmented
-        # communities in nightly runs (Phase 1E shadow data 2026-06-19..22 was
-        # falsified by it). Stay aligned with the YAML — it's the source of truth.
-        command="python scripts/compute_communities.py",
-        description="Community detection (Louvain) sul grafo narrativo",
-        timeout_seconds=600,  # 10 min: ~60 LLM calls × ~5s each
-        continue_on_failure=True  # Non blocca il report se fallisce
-    ),
-    PipelineStep(
-        name="theme_clustering_shadow",
-        # No --promoted flag: shadow period only. Writes to
-        # storylines.community_id_kmeans_shadow and narrative_run_metrics,
-        # never touches the live storylines.community_id (still Louvain's).
-        # See openspec/changes/narrative-clustering-embedding-based tasks.md 8.3.
-        command="python scripts/theme_clustering.py",
-        description="k-means-on-embedding theme clustering (shadow period, champion/challenger)",
-        timeout_seconds=900,  # 15 min: periodic re-fit days add HDBSCAN + LLM naming calls
-        continue_on_failure=True  # Shadow-only step, must never block the report
+        name="theme_clustering",
+        # Only writer of storylines.community_id / community_name. Rollback to
+        # Louvain: replace the command with "python scripts/compute_communities.py".
+        command="python scripts/theme_clustering.py --promoted",
+        description="Themes: k-means on storyline embeddings (weekly re-fit, daily assignment)",
+        timeout_seconds=900,  # 15 min: re-fit days add HDBSCAN + LLM naming calls
+        continue_on_failure=True  # Yesterday's themes stay live; must not block the report
     ),
     PipelineStep(
         name="entity_extraction",
@@ -862,13 +848,12 @@ Steps (see DEFAULT_STEPS — market data is NOT here, it runs in the evening wor
      2. nlp_processing         - NLP processing
      3. load_to_database       - Load to database
      4. narrative_processing   - Narrative clustering + storyline evolution
-     5. community_detection    - Louvain communities on the storyline graph
-     6. theme_clustering_shadow- k-means challenger (shadow column only)
-     7. entity_extraction      - Entity extraction
-     8. geocoding              - GeoNames + Gemini + Photon
-     9. refresh_map_data       - Refresh map + intelligence scores
-    10. generate_report        - Generate daily report
-    11. generate_romania_report- Romania daily report (only if enabled in config/verticals.yaml)
+     5. theme_clustering       - k-means themes on storyline embeddings
+     6. entity_extraction      - Entity extraction
+     7. geocoding              - GeoNames + Gemini + Photon
+     8. refresh_map_data       - Refresh map + intelligence scores
+     9. generate_report        - Generate daily report
+    10. generate_romania_report- Romania daily report (only if enabled in config/verticals.yaml)
     Conditional: weekly_report (Sundays), monthly_recap (after 4 weekly reports)
         """
     )

@@ -618,3 +618,62 @@ def test_hdbscan_umap_enabled_but_unavailable_falls_back(monkeypatch):
         umap_cfg=_UMAPCfg(enabled=True),
     )
     assert score["umap_enabled"] is False
+
+
+# ---------------------------------------------------------------------------
+# Promotion: k-means writes the live columns
+# ---------------------------------------------------------------------------
+
+def _stub_writers(monkeypatch):
+    """Record the order of the writes made by a non-dry run."""
+    order = []
+    for name in ("write_live_themes", "write_kmeans_shadow", "name_themes"):
+        monkeypatch.setattr(tc, name, lambda *a, _n=name, **kw: order.append(_n))
+    return order
+
+
+def test_promoted_refit_names_themes_before_writing_live(monkeypatch):
+    _stub_run(monkeypatch, refit_due=True)
+    order = _stub_writers(monkeypatch)
+    tc.run_theme_clustering(promoted=True)
+    assert order == ["name_themes", "write_live_themes"]
+
+
+def test_promoted_daily_run_writes_live_names(monkeypatch):
+    _stub_run(monkeypatch, refit_due=False)
+    order = _stub_writers(monkeypatch)
+    tc.run_theme_clustering(promoted=True)
+    assert order == ["write_live_themes"]
+
+
+def test_shadow_run_never_writes_live(monkeypatch):
+    _stub_run(monkeypatch, refit_due=True)
+    order = _stub_writers(monkeypatch)
+    tc.run_theme_clustering(promoted=False)
+    assert "write_live_themes" not in order
+
+
+def test_empty_partition_leaves_live_themes_untouched():
+    cursor = _FakeCursor()
+    with pytest.raises(RuntimeError, match="left unchanged"):
+        tc.write_live_themes(_FakeDB(cursor), {})
+    assert cursor.queries == []
+
+
+def test_name_themes_does_not_touch_live_names(monkeypatch):
+    """Regression: the shadow step overwrote community_name on re-fit days."""
+    cursor = _FakeCursor()
+    db = _FakeDB(cursor)
+    monkeypatch.setattr(_FakeConn, "commit", lambda self: None, raising=False)
+    monkeypatch.setattr(tc, "_name_community", lambda *a: "Gulf Energy")
+    monkeypatch.setattr(tc.time, "sleep", lambda s: None)
+    assert tc.name_themes(db, {7: [1, 2]}) == 1
+    assert not any("storylines" in q for q, _ in cursor.queries)
+
+
+def test_pipeline_has_a_single_live_theme_writer():
+    from scripts.daily_pipeline import DEFAULT_STEPS
+
+    writers = [s.command for s in DEFAULT_STEPS
+               if "compute_communities" in s.command or "theme_clustering" in s.command]
+    assert writers == ["python scripts/theme_clustering.py --promoted"]

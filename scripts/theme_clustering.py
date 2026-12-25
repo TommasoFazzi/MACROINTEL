@@ -16,9 +16,9 @@ stability architecture (design.md § Decision 2):
                                     HDBSCAN runs in parallel as a permanent
                                     challenger, writing storylines.community_id_shadow.
 
-During the shadow-period validation (before promotion), k-means writes to the
-temporary `storylines.community_id_kmeans_shadow` column instead of
-`community_id` — see design.md § Open Question 1 (resolved) and migration 045.
+`--promoted` (how daily_pipeline.py runs it) writes the live `community_id` and
+`community_name`. Without it, k-means writes the shadow column
+`storylines.community_id_kmeans_shadow` (migration 045).
 
 Reused, not duplicated: `_fetch_storyline_embeddings`, `_vec_to_array`,
 `_name_community`, `_persist_partition_history` from compute_communities.py.
@@ -582,6 +582,38 @@ def write_kmeans_shadow(db: DatabaseManager, partition: dict) -> None:
         conn.commit()
 
 
+def write_live_themes(db: DatabaseManager, partition: dict) -> None:
+    """Write the partition to the live columns storylines.community_id and
+    community_name. The name always comes from narrative_themes.label, so
+    storylines that join between two weekly re-fits are named too.
+
+    Storylines outside the partition (archived, outliers) are cleared. An empty
+    partition means the run failed upstream (no centroids, no embeddings): it
+    raises instead of wiping every theme from the site.
+    """
+    if not partition:
+        raise RuntimeError("Empty theme partition: live community_id left unchanged")
+    with db.get_connection() as conn:
+        with conn.cursor() as cur:
+            execute_values(
+                cur,
+                """
+                UPDATE storylines AS s
+                SET community_id = v.cid, community_name = t.label
+                FROM (VALUES %s) AS v(sid, cid)
+                JOIN narrative_themes t ON t.persistent_id = v.cid
+                WHERE s.id = v.sid
+                """,
+                list(partition.items()),
+            )
+            cur.execute(
+                "UPDATE storylines SET community_id = NULL, community_name = NULL "
+                "WHERE id != ALL(%s) AND community_id IS NOT NULL",
+                (list(partition),),
+            )
+        conn.commit()
+
+
 # ---------------------------------------------------------------------------
 # Re-fit-over-re-fit stability + shadow-vs-live agreement (ARI/NMI, tasks 3-4)
 #
@@ -679,8 +711,8 @@ def name_themes(db: DatabaseManager, partition_by_persistent_id: dict) -> int:
     theme members instead of Louvain community members (design.md § Decision 6).
 
     partition_by_persistent_id: {persistent_id: [storyline_id, ...]}.
-    Writes the generated name to both narrative_themes.label and
-    storylines.community_name (propagation to the existing downstream contract).
+    Writes the generated name to narrative_themes.label only: community_name is
+    a live column, and write_live_themes copies the label there once promoted.
     Singleton themes (1 member) are skipped, same as the Louvain path.
 
     Returns the number of themes successfully named.
@@ -697,10 +729,6 @@ def name_themes(db: DatabaseManager, partition_by_persistent_id: dict) -> int:
                 cur.execute(
                     "UPDATE narrative_themes SET label = %s WHERE persistent_id = %s",
                     (name, persistent_id),
-                )
-                cur.execute(
-                    "UPDATE storylines SET community_name = %s WHERE id = ANY(%s)",
-                    (name, storyline_ids),
                 )
             conn.commit()
             logger.info("Theme %d (%d members) -> '%s'", persistent_id, len(storyline_ids), name)
@@ -834,7 +862,9 @@ def run_theme_clustering(
         # live community_id), but it is only persisted here because the score
         # dict it attaches to (kmeans_score) only exists — and is only written
         # to shadow_partitions — on the refit_due branch (design.md Decision 1).
-        live_community_ids = _fetch_live_community_ids(db, storyline_ids)
+        # Once promoted the live column holds k-means itself, so there is no
+        # Louvain partition left to compare with.
+        live_community_ids = {} if promoted else _fetch_live_community_ids(db, storyline_ids)
         if kmeans_partition and live_community_ids:
             ari_l, nmi_l = _ari_nmi_on_intersection(kmeans_partition, live_community_ids)
             kmeans_score["ari_vs_louvain"] = ari_l
@@ -860,28 +890,6 @@ def run_theme_clustering(
         stats["n_communities"] = len(set(kmeans_partition.values()))
 
     if not dry_run:
-        if promoted:
-            with db.get_connection() as conn:
-                with conn.cursor() as cur:
-                    if kmeans_partition:
-                        execute_values(
-                            cur,
-                            """
-                            UPDATE storylines AS s SET community_id = v.cid
-                            FROM (VALUES %s) AS v(sid, cid)
-                            WHERE s.id = v.sid
-                            """,
-                            [(sid, cid) for sid, cid in kmeans_partition.items()],
-                        )
-                    cur.execute(
-                        "UPDATE storylines SET community_id = NULL "
-                        "WHERE id != ALL(%s) AND community_id IS NOT NULL",
-                        (list(kmeans_partition.keys()) or [-1],),
-                    )
-                conn.commit()
-        else:
-            write_kmeans_shadow(db, kmeans_partition)
-
         if hdbscan_partition:
             write_hdbscan_shadow(db, hdbscan_partition)
 
@@ -890,6 +898,12 @@ def run_theme_clustering(
             for sid, pid in kmeans_partition.items():
                 themes_members.setdefault(pid, []).append(sid)
             stats["themes_named"] = name_themes(db, themes_members)
+
+        # After naming, so the live rows get this run's labels.
+        if promoted:
+            write_live_themes(db, kmeans_partition)
+        else:
+            write_kmeans_shadow(db, kmeans_partition)
 
     stats["runtime_seconds"] = round(time.time() - start_time, 3)
     _persist_run_metrics(db, stats, dry_run)

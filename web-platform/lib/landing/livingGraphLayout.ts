@@ -22,7 +22,7 @@
  * exact edge chronology (see AGENT.md task 3.10 / spec scenario).
  */
 
-import { communityColor } from '@/lib/communityColors';
+import { buildCommunityColorMap, communityColor } from '@/lib/communityColors';
 import { clusterCentre, clusterMemberOffset, hexToRgb, type RGB } from './nebulaRender';
 import type { LiveGraphData } from './live';
 
@@ -147,6 +147,8 @@ export function computeGraphLayout(graph: LiveGraphData): GraphLayout {
   const { storylines, edges } = graph;
   if (storylines.length === 0) return { nodes: [], edges: [], clusters: [], flows: [] };
 
+  const colors = buildCommunityColorMap(storylines.map((s) => s.communityId));
+
   // Group by community — null community_id (isolated storylines, incl. "lone stars") each
   // get their own single-member bucket, same treatment communityColor() already gives
   // them (SINGLETON_COLOR) elsewhere in the app.
@@ -225,7 +227,7 @@ export function computeGraphLayout(graph: LiveGraphData): GraphLayout {
         y,
         radius,
         momentum: s.momentumScore,
-        color: hexToRgb(communityColor(s.communityId)),
+        color: hexToRgb(communityColor(colors, s.communityId)),
         articleCount: s.articleCount,
         bornT,
         dieT,
@@ -245,7 +247,7 @@ export function computeGraphLayout(graph: LiveGraphData): GraphLayout {
       key,
       cx,
       cy,
-      color: hexToRgb(communityColor(members[0].communityId)),
+      color: hexToRgb(communityColor(colors, members[0].communityId)),
       memberIds: members.map((m) => m.id),
       totalArticles,
       maxRadius,

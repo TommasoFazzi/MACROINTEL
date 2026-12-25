@@ -204,7 +204,7 @@ def main():
     print("\nNext steps:")
     print("  1. Rebuild graph edges: python scripts/rebuild_graph_edges.py")
     print("  2. Refresh IDF view:    psql -c 'REFRESH MATERIALIZED VIEW entity_idf;'")
-    print("  3. Recompute communities: python scripts/compute_communities.py")
+    print("  3. Themes use embeddings, not entities: no recompute needed")
 
 
 if __name__ == '__main__':

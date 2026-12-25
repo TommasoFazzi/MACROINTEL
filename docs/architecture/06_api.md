@@ -40,7 +40,7 @@ flowchart LR
         Includes: emerging + active + stabilized
         Cache: 1h per (min_weight, min_momentum)"]
         S2["GET /communities
-        Louvain community listing
+        Theme listing
         id, size, community_name, top_storylines, key_entities"]
         S3["GET /
         Paginated storyline list

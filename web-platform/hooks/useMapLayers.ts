@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type mapboxgl from 'mapbox-gl';
 import { ENTITY_TYPE_COLORS } from '@/types/entities';
-import { buildCommunityColorExpr } from '@/lib/communityColors';
+import { buildCommunityColorExpr, buildCommunityColorMap } from '@/lib/communityColors';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -29,15 +29,14 @@ export const ENTITY_COLOR_MATCH: mapboxgl.Expression = [
     '#888888',
 ];
 
-export const COMMUNITY_COLOR_MATCH = buildCommunityColorExpr();
-
 // ── Hook ─────────────────────────────────────────────────────────────────────
 
 interface UseMapLayersOptions {
     mapRef: React.MutableRefObject<mapboxgl.Map | null>;
+    communityIds: ReadonlySet<number>;
 }
 
-export function useMapLayers({ mapRef }: UseMapLayersOptions) {
+export function useMapLayers({ mapRef, communityIds }: UseMapLayersOptions) {
     const pulseAnimRef = useRef<number | null>(null);
     const pulseState = useRef({ radius: 8, opacity: 1 });
     const arcsLoaded = useRef(false);
@@ -116,14 +115,16 @@ export function useMapLayers({ mapRef }: UseMapLayersOptions) {
         }
 
         // Community vs entity_type color mode
-        const colorExpr = layers.colorMode === 'community' ? COMMUNITY_COLOR_MATCH : ENTITY_COLOR_MATCH;
+        const colorExpr = layers.colorMode === 'community'
+            ? buildCommunityColorExpr(buildCommunityColorMap(communityIds))
+            : ENTITY_COLOR_MATCH;
         if (mapRef.current.getLayer('entity-markers')) {
             mapRef.current.setPaintProperty('entity-markers', 'circle-color', colorExpr);
         }
         if (mapRef.current.getLayer('entity-labels')) {
             mapRef.current.setPaintProperty('entity-labels', 'text-color', colorExpr);
         }
-    }, [layers, mapRef, loadArcs, startPulse, stopPulse]);
+    }, [layers, communityIds, mapRef, loadArcs, startPulse, stopPulse]);
 
     // ── Toggle handler ───────────────────────────────────────────────────────
 

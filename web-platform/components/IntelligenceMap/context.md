@@ -112,7 +112,7 @@ Colors are shared with `/lib/communityColors.ts`. Toggle "COLOR: COMM" switches 
 | HEATMAP | `intel-heatmap` | Heatmap weighted by `intelligence_score` |
 | ARCS | `arc-lines` | LineStrings between entities sharing storylines (lazy-fetched from `/api/v1/map/arcs`) |
 | PULSE | `entity-pulse` | Animated ring on entities with `hours_ago < 48` |
-| COLOR: COMM | `entity-markers` | Community color mode (primary_community_id % 15) |
+| COLOR: COMM | `entity-markers` | Community color mode (`primary_community_id` via `buildCommunityColorMap`) |
 
 ## GeoJSON Feature Properties (enriched)
 

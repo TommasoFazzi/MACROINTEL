@@ -1,10 +1,10 @@
-name: Run Migrations & Community Detection
+name: Run Migrations & Theme Clustering
 
 on:
   workflow_dispatch:
     inputs:
       run_communities:
-        description: 'Run Louvain community detection after migrations'
+        description: 'Recompute storyline themes (k-means) after migrations'
         type: boolean
         default: true
 
@@ -17,16 +17,13 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Run migrations and community detection via SSH
+      - name: Run migrations and theme clustering via SSH
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.VPS_HOST }}
           username: deploy
           key: ${{ secrets.VPS_SSH_KEY }}
-          # 30min (default 10min): community detection with the Phase 1E 4-way
-          # shadow framework + LLM community naming (~29 names × 1.5s rate-limit)
-          # can run 10-15min; the previous 10min cap killed the prod run on
-          # 2026-06-18 mid-way through naming.
+          # Above the 10min default: a cap that hits mid-way leaves themes half written.
           command_timeout: 30m
           script: |
             cd /opt/intelligence-ita/repo
@@ -37,10 +34,10 @@ jobs:
             echo "Migrations OK"
 
             if [ "${{ github.event.inputs.run_communities }}" = "true" ]; then
-              echo "=== Running community detection ==="
+              echo "=== Running theme clustering ==="
               sudo docker compose -p app --env-file .env.production exec -T backend \
-                python scripts/compute_communities.py
-              echo "Community detection OK"
+                python scripts/theme_clustering.py --promoted
+              echo "Theme clustering OK"
             fi
 
             echo "=== Done at $(date) ==="
