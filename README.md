@@ -277,7 +277,7 @@ docker compose ps
 docker compose logs backend --tail 50
 ```
 
-**Scheduling:** The pipeline runs on Hetzner via **GitHub Actions**: `pipeline.yml` (daily at 8:00 UTC + manual trigger) and `evening_market_fetch.yml` (21:30 UTC Mon–Fri, after NYSE close). Deploy is triggered by push to `main` via `deploy.yml`; migrations via `migrate.yml`; LLM evals via `evals_fast.yml` (every PR, mocked) and `evals_nightly.yml` (real model).
+**Scheduling:** Both workflows run inside a prebuilt image (`pipeline_image.yml` → `ghcr.io/tommasofazzi/macrointel-pipeline:stable`), so nothing is installed at run time. Test the image without running any step: `gh workflow run pipeline.yml -f check_only=true`. The pipeline runs on Hetzner via **GitHub Actions**: `pipeline.yml` (daily at 8:00 UTC + manual trigger) and `evening_market_fetch.yml` (21:30 UTC Mon–Fri, after NYSE close). Deploy is triggered by push to `main` via `deploy.yml`; migrations via `migrate.yml`; LLM evals via `evals_fast.yml` (every PR, mocked) and `evals_nightly.yml` (real model).
 
 ---
 
