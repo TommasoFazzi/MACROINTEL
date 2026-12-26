@@ -26,6 +26,7 @@ STEP_MODULES = [
     "scripts.generate_recap_report",
     "scripts.fetch_daily_market_data",
     "scripts.backfill_outage",
+    "scripts.storyline_shadow",
     "scripts.check_source_freshness",
 ]
 

@@ -118,7 +118,7 @@ INTELLIGENCE_ITA/
 │   ├── storage/
 │   │   └── database.py                   # DatabaseManager (~2700 lines), pgvector ops
 │   ├── llm/
-│   │   ├── llm_factory.py                # 5-tier multi-provider factory (Gemini/Claude/DeepSeek/Mistral)
+│   │   ├── llm_factory.py                # 6-tier multi-provider factory (Gemini/Claude/DeepSeek/Mistral/OpenAI)
 │   │   ├── report_generator.py           # RAG pipeline + macro 2-call architecture (~4200 lines)
 │   │   ├── oracle_orchestrator.py        # Oracle 2.0 agentic coordinator (Claude Sonnet 4.6)
 │   │   ├── storyline_scoring.py          # Romania vertical 5-component relevance scoring
@@ -212,6 +212,7 @@ INTELLIGENCE_ITA/
 | `ANTHROPIC_API_KEY` | Yes | Claude Sonnet 4.6 (T2 — Oracle agentic loop) |
 | `DEEPSEEK_API_KEY` | Yes | DeepSeek V3.2 (T3 — structured signal extraction) |
 | `MISTRAL_API_KEY` | Yes | Mistral Codestral (T4b — SQL generation) |
+| `OPENAI_API_KEY` | Pipeline only | gpt-6-luna (T6 — affair cards for the shadow storylines) |
 | `INTELLIGENCE_API_KEY` | Yes (prod) | REST API shared secret |
 | `FRED_API_KEY` | Optional | Federal Reserve Economic Data (macro indicators) |
 | `ENVIRONMENT` | Optional | Set to `production` to enforce strict auth |
@@ -303,8 +304,9 @@ Ten core steps + two conditional:
 | 8 | `refresh_map_data` | Map cache invalidation + intelligence scores | Continue |
 | 9 | `generate_report` | Macro 2-call analysis + RAG + strategic report | Fail fast |
 | 10 | `generate_romania_report` | Romania vertical daily briefing (disabled, see Romania Vertical) | Continue |
-| 11* | `weekly_report` | Weekly meta-analysis | Sundays only |
-| 12* | `monthly_recap` | Monthly recap | After 4 weekly reports |
+| 11 | `storyline_shadow` | Affair cards (T6) + new storyline formation, shadow tables only | Continue |
+| 12* | `weekly_report` | Weekly meta-analysis | Sundays only |
+| 13* | `monthly_recap` | Monthly recap | After 4 weekly reports |
 
 Market data is fetched separately by `evening_market_fetch.yml` (21:30 UTC, post-NYSE close); morning reports read the previous session's close.
 
@@ -339,6 +341,7 @@ Every LLM call is routed through `LLMFactory.get(tier)` (`src/llm/llm_factory.py
 | T4a | Gemini 2.5 Flash-Lite | Google | Query analysis, geocoding disambiguation |
 | T4b | Mistral Codestral | OpenAI-compatible | SQL generation |
 | T5 | Gemini 2.5 Flash-Lite | Google | NLP bulk: relevance filter, bullets, titles, community names |
+| T6 | GPT-6 Luna (flex) | OpenAI | Affair cards: which ongoing affair an article belongs to |
 
 Design details: all API keys `.strip()`-ped on read (CI secrets carry trailing newlines), per-tier timeouts (T5=15s … T1=120s) to prevent REST transport hangs, and a Pydantic retry shim for T3 (DeepSeek has no native `response_schema` enforcement — schema is injected as a prompt example and validated with a single retry).
 

@@ -31,3 +31,13 @@ tiers:
     provider: gemini
     model: gemini-2.5-flash-lite
     timeout: 15
+
+  # Affair cards (src/nlp/affair_cards.py). `flex` costs half and is slower.
+  t6:
+    provider: openai_compatible
+    model: gpt-6-luna
+    base_url: https://api.openai.com/v1
+    timeout: 180
+    request_params:
+      reasoning_effort: low
+      service_tier: flex
