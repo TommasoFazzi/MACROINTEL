@@ -15,6 +15,7 @@ Large Language Model integration layer for intelligence report generation, RAG-b
 | T4a | Gemini 2.5 Flash-Lite | google-generativeai | query_analyzer, geocode_geonames (entity disambiguation) |
 | T4b | Mistral Codestral 2 | openai-compatible | sql_generation (query_router) |
 | T5 | Gemini 2.5 Flash-Lite | google-generativeai | relevance_filter, bullet_generator, report_title, communities |
+| T6 | gpt-6-luna (`request_params`: low reasoning, `flex` tier) | openai | `src/nlp/affair_cards.py`. A tier with `request_params` sends `max_completion_tokens` and no sampling params (OpenAI reasoning models reject them) |
 
 `LLMFactory.get(tier, timeout=None)` — optional `timeout` overrides the tier's configured value for callers with long outputs (the citation verifier uses T3 with 180s; the T3 default is 45s). `BaseLLMClient.model_name` returns the provider model id (used for `generation_context.writer_model`).
 

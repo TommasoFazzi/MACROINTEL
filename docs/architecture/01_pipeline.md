@@ -90,7 +90,11 @@ flowchart TD
     scripts/generate_report.py --report-type romania-daily
     Romania relevance scoring + RO macro header + 1-hop graph expansion"]
 
-    S10 --> COND{Sunday?}
+    S11["**Step 11: Storyline Shadow** ⚠️ continue_on_failure
+    scripts/storyline_shadow.py
+    Affair cards (T6) + new formation → storyline_shadow* tables, read by nothing yet"]
+
+    S10 --> S11 --> COND{Sunday?}
     COND -- Yes --> WEEKLY["Weekly Report
     generate_weekly_report.py"]
     COND -- No --> DONE
