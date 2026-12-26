@@ -202,6 +202,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
+    affair_cards["affair_cards.py"]
     bullet_generator["bullet_generator.py"]
     clustering_validation["clustering_validation.py"]
     config["config.py"]
@@ -210,6 +211,7 @@ flowchart TD
     narrative_processor["narrative_processor.py"]
     processing["processing.py"]
     relevance_filter["relevance_filter.py"]
+    storyline_assembly["storyline_assembly.py"]
     storyline_attribution["storyline_attribution.py"]
     storyline_decisions["storyline_decisions.py"]
     storyline_replay["storyline_replay.py"]
@@ -220,6 +222,7 @@ flowchart TD
     EXT_sklearn(("sklearn"))
     EXT_spacy(("spacy"))
 
+    affair_cards --> utils
     bullet_generator --> llm
     bullet_generator --> utils
     clustering_validation --> utils
@@ -230,6 +233,7 @@ flowchart TD
     processing --> utils
     relevance_filter --> llm
     relevance_filter --> utils
+    affair_cards --> EXT_pydantic
     clustering_validation --> EXT_numpy
     clustering_validation --> EXT_pydantic
     clustering_validation --> EXT_sklearn
@@ -242,6 +246,7 @@ flowchart TD
     processing --> EXT_numpy
     processing --> EXT_sentence_transformers
     processing --> EXT_spacy
+    storyline_assembly --> EXT_numpy
     storyline_attribution --> EXT_numpy
     storyline_decisions --> EXT_numpy
     storyline_decisions --> EXT_sklearn
