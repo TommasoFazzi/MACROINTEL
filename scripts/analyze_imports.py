@@ -30,7 +30,7 @@ NOTABLE_EXTERNAL = {
     "fastapi", "pydantic", "google.generativeai", "spacy",
     "sentence_transformers", "sklearn", "hdbscan", "psycopg2",
     "pgvector", "openbb", "yfinance", "aiohttp", "trafilatura",
-    "streamlit", "feedparser", "numpy", "pandas",
+    "feedparser", "numpy", "pandas",
 }
 
 
@@ -130,7 +130,6 @@ def mermaid_package_graph(pkg_deps: dict[str, set[str]]) -> str:
         "integrations": "src/integrations\\nOpenBBMarketService",
         "api":       "src/api\\nFastAPI routers",
         "finance":   "src/finance\\nSignal scoring",
-        "hitl":      "src/hitl\\nStreamlit dashboard",
         "services":  "src/services\\nReportCompare\\nTickerService",
     }
 

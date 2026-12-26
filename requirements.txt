@@ -3,7 +3,6 @@ aiohttp==3.14.4
 aiohttp-client-cache==0.11.1
 aiosignal==1.4.0
 aiosqlite==0.20.0
-altair==5.5.0
 annotated-doc==0.0.5
 annotated-types==0.7.0
 anyio==4.14.2
@@ -12,7 +11,6 @@ async-lru==2.3.0
 attrs==25.4.0
 babel==2.17.0
 beautifulsoup4==4.14.3
-blinker==1.9.0
 blis==1.3.3
 cachetools==6.2.2
 catalogue==2.0.10
@@ -40,8 +38,6 @@ filelock==3.24.2
 frozendict==2.4.7
 frozenlist==1.8.0
 fsspec==2026.9.0
-gitdb==4.0.12
-GitPython==3.2.1
 anthropic>=1.13.0,<2
 google-ai-generativelanguage==0.6.15
 openai>=1.35
@@ -125,7 +121,7 @@ pandas==2.3.3
 pandas-market-calendars>=5.4
 peewee==3.18.3
 pgvector==0.3.4
-pillow==12.3.0
+pillow==13.0.0
 platformdirs==4.11.8
 pluggy==1.6.0
 preshed==3.0.13
@@ -139,7 +135,6 @@ pyasn1_modules==0.4.2
 pycparser==3.0
 pydantic==2.12.5
 pydantic_core==2.41.5
-pydeck==0.9.1
 Pygments==2.21.0
 PyJWT==2.15.0
 pyparsing==3.2.5
@@ -172,14 +167,12 @@ sgmllib3k==1.0.0
 six==1.17.0
 slowapi==0.1.10
 smart_open==8.0.2
-smmap==5.0.2
 soupsieve==2.10.0
 spacy==3.8.16
 spacy-legacy==3.0.12
 spacy-loggers==1.0.5
 srsly==2.5.4
 starlette==0.50.0  # capped by fastapi==0.128.0 (starlette<0.51); CVE-2026-48710 fix needs 1.0.1 but blocked by openbb-core
-streamlit==1.55.0
 sympy==1.14.0
 tenacity==9.1.2
 thinc==8.3.13
@@ -188,9 +181,7 @@ tinysegmenter==0.3
 tld==0.13.2
 tldextract==5.3.0
 tokenizers==0.22.2
-toml==0.10.2
 torch==2.13.0  # CVE-2025-3000 (critical): memory corruption in torch.jit.script; fixed in 2.13.0
-tornado==6.6.1  # GHSA-c2m8-h5v5-343r, GHSA-chx6-46f5-w4vp, GHSA-3hv7-mjh2-fv65
 tqdm==4.67.1
 trafilatura==2.0.0
 transformers==5.10.4  # 5.10.0 was yanked by its authors; CVE-2026-5241, CVE-2026-9856 fixes; sentence-transformers>=5.3.0 supports transformers<6.0.0; Trainer still never used (inference-only)

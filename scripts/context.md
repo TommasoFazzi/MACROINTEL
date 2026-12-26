@@ -146,7 +146,6 @@ Operational layer that orchestrates the core modules. Scripts tie together inges
 - `seed_tickers.py` - Seed ticker whitelist to database
 
 ### Dashboard & Scheduling
-- `run_dashboard.sh` - Launch Streamlit dashboard
 - `run_weekly_report.sh` - Cron script for weekly reports
 - `com.intelligence-ita.daily-pipeline.plist` - **Deprecated** launchd config for 8:00 AM daily pipeline (macOS local only — replaced by GitHub Actions)
 - `com.intelligence-ita.pipeline-status-check.plist` - **Deprecated** launchd config for 9:00 AM status check (macOS local only)

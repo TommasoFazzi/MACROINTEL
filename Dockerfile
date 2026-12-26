@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install Python deps (production only, no streamlit/openbb/dev tools)
+# Install Python deps (production only)
 # BuildKit cache mount: pip cache persists across builds → no re-download on requirements change
 COPY requirements-prod.txt .
 # torch first, from PyTorch's CPU-only index: the PyPI linux wheel depends on the full CUDA 13

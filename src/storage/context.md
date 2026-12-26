@@ -84,7 +84,7 @@ These views are consumed by both the report generator (top 10 storylines for nar
   - Processed articles with NLP data and embeddings from `src/nlp/`
   - Query embeddings for semantic search from `src/llm/`
   - Generated reports from `src/llm/report_generator.py`
-  - Human feedback from `src/hitl/`
+  - Human feedback from the API (`report_feedback`)
   - **Storyline data from `src/nlp/narrative_processor.py`** (storylines, edges, article links)
 
 - **Output**:
