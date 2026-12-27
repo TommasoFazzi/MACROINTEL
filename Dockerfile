@@ -36,7 +36,7 @@ RUN python -c "from sentence_transformers import SentenceTransformer; \
 
 # Pre-download cross-encoder model for report generation
 RUN python -c "from sentence_transformers import CrossEncoder; \
-    CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')"
+    CrossEncoder('cross-encoder/mmarco-mMiniLMv2-L12-H384-v1')"
 
 # Pre-trigger OpenBB auto-build as root so .build.lock is writable at runtime
 RUN python -c "from openbb import obb" || true

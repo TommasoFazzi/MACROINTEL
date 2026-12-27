@@ -411,7 +411,7 @@ Two-stage retrieval for ~15–20% precision improvement over vector search alone
 
 - **Multi-query expansion** — generates 2–3 query variants from the original intent
 - **Stage 1 (recall)** — HNSW approximate nearest neighbor on pgvector → top-20 chunks per query
-- **Stage 2 (precision)** — Cross-encoder reranking `ms-marco-MiniLM-L-6-v2` → top-10 chunks
+- **Stage 2 (precision)** — Cross-encoder reranking `mmarco-mMiniLMv2-L12-H384-v1` → top-10 chunks
 
 Narrative storyline context is injected as **XML** (top-10 active storylines by momentum) into the LLM prompt, enabling a dedicated **Strategic Storyline Tracker** report section.
 
@@ -607,7 +607,7 @@ Mock HTTP with `responses`; mock datetime with `freezegun`; async tests with `py
 | LLM (extraction) | DeepSeek V3.2 (T3), Mistral Codestral (T4b) |
 | LLM (NLP bulk) | Gemini 2.5 Flash-Lite (T4a/T5) |
 | Embeddings | `paraphrase-multilingual-MiniLM-L12-v2` (384-dim) |
-| Reranking | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
+| Reranking | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` |
 | NLP | spaCy `xx_ent_wiki_sm` (multilingual) |
 | Clustering | scikit-learn HDBSCAN + k-means (warm-start), scipy (Hungarian matching) |
 | Community detection | python-louvain + networkx (live), leidenalg + igraph (shadow) |
