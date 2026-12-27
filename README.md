@@ -335,7 +335,7 @@ Every LLM call is routed through `LLMFactory.get(tier)` (`src/llm/llm_factory.py
 
 | Tier | Model | Provider | Used for |
 |------|-------|----------|----------|
-| T1 | Gemini 3.1 Pro | Google | Macro analysis, strategic reports, report compare |
+| T1 | Gemini 3.1 Pro | Google | Macro analysis, strategic reports, weekly and recap reports, report compare |
 | T2 | Claude Sonnet 4.6 | Anthropic | Oracle 2.0 agentic loop + synthesis |
 | T3 | DeepSeek V3.2 | OpenAI-compatible | Structured signal extraction (macro + article signals) |
 | T4a | Gemini 2.5 Flash-Lite | Google | Query analysis, geocoding disambiguation |
