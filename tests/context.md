@@ -50,9 +50,6 @@ Quality assurance layer ensuring code correctness before deployment. Tests are o
   - Fundamental score calculation
   - Intelligence score integration
 
-- `test_hitl/` - HITL dashboard tests
-  - Streamlit utility tests
-
 - `test_e2e/` - End-to-end integration tests
   - Full pipeline tests (ingestion → report)
 

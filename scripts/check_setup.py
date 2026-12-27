@@ -291,7 +291,6 @@ def main():
         print(f"  2. Process NLP: python scripts/process_nlp.py")
         print(f"  3. Load DB: python scripts/load_to_database.py")
         print(f"  4. Generate report: python scripts/generate_report.py")
-        print(f"  5. Open dashboard: ./scripts/run_dashboard.sh")
         return 0
     else:
         failed = total - passed

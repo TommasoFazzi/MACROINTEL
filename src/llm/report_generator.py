@@ -3461,7 +3461,6 @@ Genera ora il briefing in italiano secondo la struttura indicata. Inizia diretta
 
         if 'report_id' in report:
             logger.info(f"Database ID: {report['report_id']}")
-            logger.info(f"Review at: http://localhost:8501 (run ./scripts/run_dashboard.sh)")
 
         return report
 
