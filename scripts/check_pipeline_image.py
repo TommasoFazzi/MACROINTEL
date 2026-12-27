@@ -38,9 +38,10 @@ def main() -> int:
 
     import spacy
     from sentence_transformers import CrossEncoder, SentenceTransformer
+    from src.llm.tools.rag_tool import RERANKER_MODEL
     vector = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2").encode("prova")
     assert vector.shape == (384,), vector.shape
-    CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2").predict([("a", "b")])
+    CrossEncoder(RERANKER_MODEL).predict([("a", "b")])
     spacy.load("xx_ent_wiki_sm")
     print("models ok")
 

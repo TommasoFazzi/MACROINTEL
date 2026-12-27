@@ -47,7 +47,7 @@ Intelligence synthesis layer that consumes context from the vector database and 
   - **Narrative context** (`_get_narrative_context()`): Fetches top 10 storylines by momentum, their graph edges, and recent linked articles
   - **XML formatting** (`_format_narrative_xml()`): Formats storyline data as structured XML for the LLM prompt
   - Report structure includes 5 sections: Executive Summary, Key Developments, Trend Analysis, Investment Implications, **Strategic Storyline Tracker**
-  - Cross-encoder reranking (`ms-marco-MiniLM-L-6-v2`) for precision
+  - Cross-encoder reranking (multilingual, `RERANKER_MODEL` in `rag_tool.py`) for precision
   - Trade signal extraction with ticker whitelist
   - Macro-first pipeline (`--macro-first` flag)
     - **Degraded reasons** (report-faithfulness-guardrails): `run_macro_first_pipeline()` returns `degraded_reasons: list[str]` — `condensation_failed`, `signals_extraction_failed`, `signals_zero`, `verifier_failed`. The report is still saved with `success=True`; `scripts/generate_report.py` turns a non-empty list into exit 3. Before this, a T3 401 produced 0 signals for three months on a green run.

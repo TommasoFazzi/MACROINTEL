@@ -11,6 +11,11 @@ from ...utils.stopwords import clean_query
 
 logger = get_logger(__name__)
 
+# Multilingual on purpose: a third of the articles are Russian and questions are in English. The
+# English-only ms-marco model pushed Russian articles out of the top results (2026-12-27).
+# The Dockerfile and outage_backfill.yml download it by name: change them together.
+RERANKER_MODEL = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+
 # ── Time-weighted decay constants ─────────────────────────────────────────────
 DEFAULT_DECAY_K = 0.025          # half-life ~28 days
 OVER_FETCH_MULTIPLIER = 3        # fetch 3x to avoid Top-K bias before decay
@@ -53,7 +58,7 @@ def _get_reranker():
     global _reranker
     if _reranker is None:
         from sentence_transformers import CrossEncoder
-        _reranker = CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')
+        _reranker = CrossEncoder(RERANKER_MODEL, max_length=512)
         logger.info("RAGTool: loaded cross-encoder reranker")
     return _reranker
 
