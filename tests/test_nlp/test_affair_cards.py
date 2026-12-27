@@ -4,6 +4,8 @@ import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import httpx
+import openai
 import pytest
 
 from src.llm.llm_factory import LLMFactory
@@ -52,3 +54,30 @@ def test_request_parameters_per_provider(monkeypatch, tier, env, sent, not_sent)
     client.generate("q", max_tokens=50, top_p=0.9, json_mode=True)
     kwargs = client._client.chat.completions.create.call_args.kwargs
     assert sent.items() <= kwargs.items() and not not_sent & set(kwargs)
+
+
+@pytest.mark.parametrize("tier, env, tiers_sent", [
+    ("t6", "OPENAI_API_KEY", ["flex", "default"]),
+    ("t3", "DEEPSEEK_API_KEY", [None]),
+])
+def test_only_flex_falls_back_to_the_standard_tier(monkeypatch, tier, env, tiers_sent):
+    monkeypatch.setenv(env, "key")
+    client = LLMFactory.get(tier)
+    client._client = MagicMock()
+    create = client._client.chat.completions.create
+    create.side_effect = openai.RateLimitError(
+        "no capacity", response=httpx.Response(429, request=httpx.Request("POST", "https://x")), body=None)
+    with pytest.raises(openai.RateLimitError):
+        client.generate("q")
+    assert [c.kwargs.get("service_tier") for c in create.call_args_list] == tiers_sent
+
+
+def test_flex_fallback_returns_the_standard_reply(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "key")
+    client = LLMFactory.get("t6")
+    client._client = MagicMock()
+    error = openai.RateLimitError(
+        "no capacity", response=httpx.Response(429, request=httpx.Request("POST", "https://x")), body=None)
+    reply = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="{}"))])
+    client._client.chat.completions.create.side_effect = [error, reply]
+    assert client.generate("q") == "{}"
