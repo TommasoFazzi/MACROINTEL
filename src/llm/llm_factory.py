@@ -342,8 +342,17 @@ class OpenAICompatibleClient(BaseLLMClient):
         if json_mode or response_schema is not None:
             kwargs["response_format"] = {"type": "json_object"}
 
-        response = self._client.chat.completions.create(**kwargs)
-        return response.choices[0].message.content
+        return self._create(kwargs).choices[0].message.content
+
+    def _create(self, kwargs: dict[str, Any]):
+        """Send the request; when OpenAI's cheap `flex` tier has no capacity, repeat it at the standard price."""
+        from openai import RateLimitError
+        try:
+            return self._client.chat.completions.create(**kwargs)
+        except RateLimitError:
+            if kwargs.get("service_tier") != "flex":
+                raise
+            return self._client.chat.completions.create(**kwargs | {"service_tier": "default"})
 
     def generate_with_schema_retry(
         self,

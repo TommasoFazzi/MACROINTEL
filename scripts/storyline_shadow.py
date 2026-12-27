@@ -37,7 +37,7 @@ from src.utils.run_summary import report_run_warning  # noqa: E402
 logger = get_logger(__name__)
 
 EMBEDDING_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"      # must match articles.full_text_embedding
-MAX_CARDS_PER_RUN = 1000        # about $0.13; a normal day has 100-330 articles
+MAX_CARDS_PER_RUN = 1000        # about $0.13, double when flex is full; a normal day has 100-330 articles
 USD_PER_CARD = 0.000126         # measured on 27,000 articles, flex tier, 2026-12-26
 RUN_HOUR = time(7, 30, tzinfo=timezone.utc)
 
@@ -76,7 +76,8 @@ def add_cards(db, rows: list, encoder, client, limit: int) -> dict:
     if not missing:
         return vectors
     cards = affair_cards.make_cards(missing, client)
-    logger.info(f"Affair cards: {len(cards)}/{len(missing)} made, about ${len(missing) * USD_PER_CARD:.3f}")
+    logger.info(f"Affair cards: {len(cards)}/{len(missing)} made, about ${len(missing) * USD_PER_CARD:.3f} "
+                f"at flex prices, up to double when flex is full")
     if cards:
         embeddings = encoder.encode([c.text for c in cards.values()], normalize_embeddings=True)
         with db.get_connection() as conn, conn.cursor() as cur:
