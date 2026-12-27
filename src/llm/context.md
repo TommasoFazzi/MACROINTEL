@@ -9,7 +9,7 @@ Large Language Model integration layer for intelligence report generation, RAG-b
 
 | Tier | Model | Provider | Call Sites |
 |------|-------|----------|-----------|
-| T1 | Gemini 3.1 Pro (`gemini-3.1-pro-preview`) | google-generativeai | macro_analysis, strategic_report, report_compare |
+| T1 | Gemini 3.1 Pro (`gemini-3.1-pro-preview`) | google-generativeai | macro_analysis, strategic_report, weekly and recap reports, report_compare |
 | T2 | Claude Sonnet 4.6 | anthropic | Oracle agentic loop + synthesis |
 | T3 | DeepSeek V3.2 | openai-compatible | structured_analysis, macro_signals, article_signals, citation_verifier |
 | T4a | Gemini 2.5 Flash-Lite | google-generativeai | query_analyzer, geocode_geonames (entity disambiguation) |

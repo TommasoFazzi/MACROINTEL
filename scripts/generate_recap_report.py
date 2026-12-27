@@ -242,12 +242,6 @@ def main():
         default='reports',
         help='Output directory for report file (default: reports)'
     )
-    parser.add_argument(
-        '--model',
-        type=str,
-        default='gemini-2.5-flash',
-        help='Gemini model to use (default: gemini-2.5-flash)'
-    )
 
     args = parser.parse_args()
 
@@ -330,17 +324,16 @@ def main():
         return 1
 
     # Step 5: Call Gemini for recap analysis
-    logger.info(f"\n[STEP 5] Generating period recap with {args.model}...")
+    logger.info(f"\n[STEP 5] Generating period recap (T1)...")
     try:
-        generator = ReportGenerator(model_name=args.model)
+        generator = ReportGenerator()
 
-        response = generator.model.generate_content(
-            prompt,
-            generation_config={'temperature': 0.3}  # Deterministic for analysis
+        # T1 like the daily report; T1 also has the fallback model
+        recap_report_text = generator._reasoning_model.generate_content_raw(
+            prompt, generation_config={'temperature': 0.3}, raise_on_truncation=True
         )
-
-        recap_report_text = response.text
-        logger.info(f"✓ Recap analysis generated ({len(recap_report_text)} characters)")
+        model_used = generator._reasoning_model.model_name
+        logger.info(f"✓ Recap analysis generated ({len(recap_report_text)} characters, {model_used})")
     except Exception as e:
         logger.error(f"Failed to generate recap analysis: {e}")
         return 1
@@ -363,7 +356,7 @@ def main():
             f.write(f"**Generated**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
             f.write(f"**Weekly reports analyzed**: {aggregated_meta['weekly_reports_count']}\n")
             f.write(f"**Daily reports covered**: {aggregated_meta['total_daily_reports_covered']}\n")
-            f.write(f"**Model**: {args.model}\n\n")
+            f.write(f"**Model**: {model_used}\n\n")
             f.write("---\n\n")
             f.write(recap_report_text)
 
@@ -390,7 +383,7 @@ def main():
                 'report_type': 'recap',  # Mark as recap report
                 'metadata': {
                     'title': report_title,
-                    'model_used': args.model,
+                    'model_used': model_used,
                     'period_start': start_date.isoformat(),
                     'period_end': end_date.isoformat(),
                     'weekly_reports_count': aggregated_meta['weekly_reports_count'],

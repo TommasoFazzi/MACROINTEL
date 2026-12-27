@@ -239,12 +239,6 @@ def main():
         help='Output directory for report file (default: reports)'
     )
     parser.add_argument(
-        '--model',
-        type=str,
-        default='gemini-2.5-flash',
-        help='Gemini model to use (default: gemini-2.5-flash)'
-    )
-    parser.add_argument(
         '--rag-chunks',
         type=int,
         default=100,
@@ -316,7 +310,6 @@ def main():
         logger.info(f"\n[STEP 3b] Retrieving historical context from RAG ({args.rag_chunks} chunks)...")
         try:
             generator = ReportGenerator(
-                model_name=args.model,
                 reranking_top_k=args.rag_chunks
             )
 
@@ -370,21 +363,20 @@ def main():
         return 1
 
     # Step 5: Call Gemini for meta-analysis
-    logger.info(f"\n[STEP 5] Generating weekly meta-analysis with {args.model}...")
+    logger.info(f"\n[STEP 5] Generating weekly meta-analysis (T1)...")
     try:
         # Reuse generator if already created for RAG, otherwise create new one
         if not args.no_rag and 'generator' in locals():
             logger.info("  Using existing ReportGenerator instance")
         else:
-            generator = ReportGenerator(model_name=args.model)
+            generator = ReportGenerator()
 
-        response = generator.model.generate_content(
-            prompt,
-            generation_config={'temperature': 0.3}  # più deterministico per analisi
+        # T1 like the daily report; T1 also has the fallback model
+        weekly_report_text = generator._reasoning_model.generate_content_raw(
+            prompt, generation_config={'temperature': 0.3}, raise_on_truncation=True
         )
-
-        weekly_report_text = response.text
-        logger.info(f"✓ Meta-analysis generated ({len(weekly_report_text)} characters)")
+        model_used = generator._reasoning_model.model_name
+        logger.info(f"✓ Meta-analysis generated ({len(weekly_report_text)} characters, {model_used})")
     except Exception as e:
         logger.error(f"Failed to generate meta-analysis: {e}")
         return 1
@@ -403,7 +395,7 @@ def main():
             f.write(f"**Week of**: {aggregated_meta['date_range']['start']} to {aggregated_meta['date_range']['end']}\n")
             f.write(f"**Generated**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
             f.write(f"**Reports analyzed**: {aggregated_meta['reports_count']}\n")
-            f.write(f"**Model**: {args.model}\n\n")
+            f.write(f"**Model**: {model_used}\n\n")
             f.write("---\n\n")
             f.write(weekly_report_text)
 
@@ -434,7 +426,7 @@ def main():
                 'report_type': 'weekly',  # Mark as weekly report
                 'metadata': {
                     'title': report_title,
-                    'model_used': args.model,
+                    'model_used': model_used,
                     'days_analyzed': args.days,
                     'reports_count': aggregated_meta['reports_count'],
                     'total_articles_analyzed': aggregated_meta['total_articles_analyzed'],

@@ -60,8 +60,8 @@ Operational layer that orchestrates the core modules. Scripts tie together inges
   - `--macro-first` flag for serialized pipeline with trade signals
   - **Exit codes (`--macro-first`)**: 0 = healthy; 1 = hard failure (no report); **3 = `EXIT_DEGRADED`**: the report was saved but `degraded_reasons` is non-empty (`condensation_failed`, `signals_extraction_failed`, `signals_zero`, `verifier_failed`); each reason is logged at ERROR.
   - `--report-type {global,romania-daily,romania-weekly}` (default: `global`) — Romania variants bypass macro-first pipeline, use Italian system prompts, apply Romania storyline scoring. `--days` defaults to 1 for romania-daily and 7 for romania-weekly unless explicitly overridden.
-- `generate_weekly_report.py` - Generate weekly aggregated meta-analysis
-- `generate_recap_report.py` - Generate recap reports for date ranges
+- `generate_weekly_report.py` - Generate weekly aggregated meta-analysis (T1, like the daily report)
+- `generate_recap_report.py` - Generate recap reports for date ranges (T1)
 
 ### Market Data
 - `backfill_market_data.py` - Backfill Yahoo Finance OHLCV data
