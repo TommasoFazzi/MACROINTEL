@@ -4129,7 +4129,7 @@ Respond with JSON only:"""
         """Run the T3 citation verifier on a daily report.
 
         Returns the dict stored as metadata.faithfulness: the FaithfulnessReport
-        plus status='ok', or {'status': 'error', 'error': ...} if the verifier
+        plus status='ok' ('incomplete' when too many claims got no verdict), or {'status': 'error', 'error': ...} if the verifier
         raised. Returns None when the report has no generation_context
         (Romania and other non-daily variants are not verified).
         """
@@ -4138,7 +4138,7 @@ Respond with JSON only:"""
             return None
         logger.info("\n[VERIFY] Checking citations against the writer's context (T3)...")
         try:
-            from .citation_verifier import CitationVerifier
+            from .citation_verifier import MAX_UNJUDGED_SHARE, CitationVerifier
             result = CitationVerifier().verify(report['report_text'], context)
         except Exception as e:
             logger.error(f"Citation verifier failed: {e}")
@@ -4147,7 +4147,11 @@ Respond with JSON only:"""
             f"✓ Citations: coverage={result.event_citation_coverage:.0%} "
             f"verdicts={result.verdict_counts} invalid_refs={result.invalid_refs}"
         )
-        return {'status': 'ok', **result.model_dump()}
+        sent = sum(result.verdict_counts.values()) + result.n_unjudged
+        incomplete = result.n_unjudged > MAX_UNJUDGED_SHARE * sent
+        if incomplete:
+            logger.error(f"Citation verifier incomplete: no verdict for {result.n_unjudged} of {sent} claims")
+        return {'status': 'incomplete' if incomplete else 'ok', **result.model_dump()}
 
     def run_macro_first_pipeline(
         self,
@@ -4304,6 +4308,8 @@ Respond with JSON only:"""
             report.setdefault('metadata', {})['faithfulness'] = faithfulness
             if faithfulness.get('status') == 'error':
                 degraded_reasons.append('verifier_failed')
+            elif faithfulness.get('status') == 'incomplete':
+                degraded_reasons.append('verifier_incomplete')
 
         # Step 6: Save to database
         logger.info("\n[STEP 6/6] Saving to database...")
