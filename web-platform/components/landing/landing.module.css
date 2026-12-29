@@ -54,7 +54,7 @@
 .dateline { position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: 2px 30px; min-height: 57px; padding: 18px 0; }
 .dateline b { color: #fff; font-weight: 500; }
 .front { position: relative; display: flex; align-items: center; min-height: min(calc(100vh - 118px), 860px); pointer-events: none; }
-.words { position: relative; z-index: 2; width: min(52%, 680px); padding-bottom: 40px; }
+.words { position: relative; z-index: 2; width: 46%; padding-bottom: 40px; } /* ends where .graph starts */
 .words:last-child { width: min(100%, 900px); } /* no map today */
 .words a { pointer-events: auto; }
 .eyebrow { font: 500 14px/1.5 var(--data); color: var(--act); }

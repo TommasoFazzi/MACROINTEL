@@ -1,7 +1,7 @@
 import type { ReportDetail } from '@/types/dashboard';
 import type { GraphNetwork, StorylineDetailData, StorylineNode } from '@/types/stories';
 import { citedSentences, languageOf, webLink } from '@/lib/briefing';
-import { isEnglish } from '@/lib/landing/text';
+import { isEnglish, withoutShouting } from '@/lib/landing/text';
 import { daysBetween, formatDay, groupByTheme } from '@/lib/storylines';
 import { layoutMap, type Flow, type MapLayout, type Point } from './mapLayout';
 import {
@@ -100,9 +100,9 @@ export interface FrontPage {
   archive: { articles: number; since: string | null } | null;
 }
 
-/** Drops the document labels that some generated titles carry. */
+/** Drops the document labels that some generated titles carry, and their capitals when the whole title is shouted. */
 export const storyTitle = (title: string) =>
-  title.replace(/^(?:(?:Global )?Intelligence Brief|SITREP):\s*/i, '').replace(/\s+(?:SITREP|Brief)$/i, '');
+  withoutShouting(title.replace(/^(?:(?:(?:Global )?Intelligence|Geopolitical) Brief|SITREP):\s*/i, '').replace(/\s+(?:SITREP|Brief)$/i, ''));
 
 /** "A; B" holds two stories: the first is the headline. */
 export function splitHeadline(title: string): [headline: string, second: string | null] {
