@@ -99,7 +99,7 @@ Spec and approved prototype: OpenSpec change `landing-front-page`. Styles live i
 - `sections.tsx` - the sections without browser code: new articles, long storylines, briefings, Oracle, sources, questions
 
 **Data** in `lib/landing/`:
-- `live.ts` - server-only reads (2.5 s limit, 15 min cache); each answers `null` on failure
+- `live.ts` - server-only reads (6 s limit, 15 min cache); on failure each gives this server's last good answer, or `null`
 - `frontPage.ts` - `loadFrontPage()` turns those reads into the blocks. "Today's lead" is the updated storyline with at least two of the articles the briefing cites and more than any other; otherwise there is no tag
 - `mapLayout.ts` - deterministic positions computed on the server from the storyline links (about 0.2 s, kept until the graph changes)
 - `drawMap.ts` - canvas helpers, disc and label placement without overlaps

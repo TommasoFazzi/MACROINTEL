@@ -62,6 +62,10 @@ export function flowBetween(flows: Flow[], a: number, b: number): number {
   return flows.find((f) => (f[0] === a && f[1] === b) || (f[0] === b && f[1] === a))?.[2] ?? 0;
 }
 
+const ROUNDS = 600;
+/** Below this size the discs would be too small to read. */
+const MIN_SCALE = 0.45;
+
 /** Starts from the computed theme positions, then moves discs apart until they and their names are clear. */
 export function placeDiscs(map: ThemeMapData, width: number, height: number, scale = 1): Placed {
   const phone = width < PHONE;
@@ -82,7 +86,9 @@ export function placeDiscs(map: ThemeMapData, width: number, height: number, sca
   });
 
   let overlap = true;
-  for (let round = 0; round < 1500 && overlap; round++) {
+  for (let round = 0; round < ROUNDS && overlap; round++) {
+    // Discs held between neighbours or against an edge get free by sliding along the other axis for a while.
+    const swap = round % 90 >= 60;
     overlap = false;
     for (let i = 0; i < discs.length; i++) {
       for (let j = i + 1; j < discs.length; j++) {
@@ -91,7 +97,7 @@ export function placeDiscs(map: ThemeMapData, width: number, height: number, sca
         const overY = a.y < b.y ? a.y + a.down - (b.y - b.up) : b.y + b.down - (a.y - a.up);
         if (overX <= 0.5 || overY <= 0.5) continue;
         overlap = true;
-        if (overX / width < overY / height) {
+        if (overX / width < overY / height !== swap) {
           const shift = (a.x < b.x ? -1 : 1) * overX * 0.27;
           a.x += shift;
           b.x -= shift;
@@ -107,7 +113,7 @@ export function placeDiscs(map: ThemeMapData, width: number, height: number, sca
       d.y = Math.min(height - d.down, Math.max(d.up, d.y));
     }
   }
-  return overlap && scale > 0.6 ? placeDiscs(map, width, height, scale * 0.96) : { width, height, phone, discs };
+  return overlap && scale > MIN_SCALE ? placeDiscs(map, width, height, scale * 0.96) : { width, height, phone, discs };
 }
 
 export interface Box {

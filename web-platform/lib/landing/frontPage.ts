@@ -1,6 +1,7 @@
 import type { ReportDetail } from '@/types/dashboard';
 import type { GraphNetwork, StorylineDetailData, StorylineNode } from '@/types/stories';
 import { citedSentences, languageOf, webLink } from '@/lib/briefing';
+import { isEnglish } from '@/lib/landing/text';
 import { daysBetween, formatDay, groupByTheme } from '@/lib/storylines';
 import { layoutMap, type Flow, type MapLayout, type Point } from './mapLayout';
 import {
@@ -138,7 +139,7 @@ export function pickClaims(report: ReportDetail): Claim[] | null {
       publishedAt: source.published_at ?? null,
       title: source.title,
       language: languageOf(source.title),
-      report: source.bullet_points?.[0] ?? null,
+      report: source.bullet_points?.find(isEnglish) ?? null,
       link,
     }];
   });

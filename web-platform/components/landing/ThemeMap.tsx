@@ -24,8 +24,9 @@ export default function ThemeMap({ map }: { map: ThemeMapData }) {
   const redraw = useRef(() => {});
 
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
+    // Whole pixels, as the scroll scene reads them: a fraction is enough to end on other positions.
+    const observer = new ResizeObserver(([{ target }]) => {
+      const { clientWidth: width, clientHeight: height } = target;
       if (width && height) setPlaced(placeDiscs(map, width, height));
     });
     observer.observe(box.current!);
