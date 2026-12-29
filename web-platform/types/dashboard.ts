@@ -1,66 +1,7 @@
-// Dashboard Stats API Response Types
-
-export interface SourceCount {
-  source: string;
-  count: number;
-}
-
-export interface EntityMention {
-  name: string;
-  type: string;
-  mentions: number;
-}
-
-export interface DateRange {
-  first: string | null;
-  last: string | null;
-}
-
-export interface OverviewStats {
-  total_articles: number;
-  total_entities: number;
-  total_reports: number;
-  geocoded_entities: number;
-  coverage_percentage: number;
-}
-
-export interface ArticleStats {
-  by_category: Record<string, number>;
-  by_source: SourceCount[];
-  recent_7d: number;
-  articles_today?: number;
-  date_range: DateRange;
-}
-
-export interface EntityStats {
-  by_type: Record<string, number>;
-  top_mentioned: EntityMention[];
-}
-
-export interface QualityStats {
-  reports_reviewed: number;
-  average_rating: number | null;
-  pending_review: number;
-}
-
-export interface DashboardStats {
-  overview: OverviewStats;
-  articles: ArticleStats;
-  entities: EntityStats;
-  quality: QualityStats;
-}
-
-export interface DashboardStatsResponse {
-  success: boolean;
-  data: DashboardStats;
-  error: string | null;
-  generated_at: string;
-}
-
 // Reports API Response Types
 
 export type ReportStatus = 'draft' | 'reviewed' | 'approved';
-export type ReportType = 'daily' | 'weekly';
+export type ReportType = 'daily' | 'weekly' | 'recap';
 
 export interface ReportListItem {
   id: number;
@@ -73,7 +14,6 @@ export interface ReportListItem {
   article_count: number;
   generated_at: string | null;
   reviewed_at: string | null;
-  reviewer: string | null;
 }
 
 export interface Pagination {
@@ -111,6 +51,8 @@ export interface ReportSource {
   link: string;
   relevance_score: number | null;
   bullet_points?: string[];
+  source_name?: string | null;
+  published_at?: string | null;
 }
 
 export interface ReportFeedback {

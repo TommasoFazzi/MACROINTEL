@@ -1,12 +1,11 @@
 import type { Metadata } from 'next';
-import { Navbar } from '@/components/landing';
+import { SiteFooter, SiteHeader } from '@/components/landing';
 import {
   AboutHero,
   MissionVision,
   WhoItsFor,
   Coverage,
   AboutCTA,
-  AboutFooter,
 } from '@/components/about';
 import { aboutPageSchema } from '@/lib/landing/schema';
 
@@ -44,8 +43,8 @@ export const metadata: Metadata = {
 export default function AboutPage() {
   return (
     <>
-      <Navbar solid />
-      <main style={{ paddingTop: 60 }}>
+      <SiteHeader />
+      <main>
         <AboutHero />
         <div
           style={{
@@ -60,7 +59,7 @@ export default function AboutPage() {
         <Coverage />
         <AboutCTA />
       </main>
-      <AboutFooter />
+      <SiteFooter />
       <script
         id="ld-about-page"
         type="application/ld+json"

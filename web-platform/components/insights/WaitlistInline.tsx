@@ -1,8 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowRight, CheckCircle, Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 
 type FormState = 'idle' | 'loading' | 'success' | 'error';
 
@@ -43,44 +41,33 @@ export default function WaitlistInline() {
 
   if (state === 'success') {
     return (
-      <div className="flex items-center gap-3 text-emerald-400">
-        <CheckCircle className="w-5 h-5 shrink-0" />
-        <div>
-          <p className="font-medium text-sm">You&apos;re on the list.</p>
-          <p className="text-gray-500 text-xs mt-0.5">Your access code is on its way.</p>
-        </div>
-      </div>
+      <p role="status" className="font-medium text-ink">
+        You&apos;re on the list. Your access code is on its way.
+      </p>
     );
   }
 
   return (
     <div>
-      <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-2.5 sm:flex-row">
         <input
           type="email"
           required
+          autoComplete="email"
+          aria-label="Your email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="your@email.com"
-          className="flex-1 px-4 py-2.5 rounded-lg bg-white/5 border border-white/15 text-white placeholder-gray-600 focus:outline-none focus:border-[#FF6B35]/60 transition-colors text-sm"
+          placeholder="you@example.com"
+          className="field"
         />
-        <Button
-          type="submit"
-          disabled={state === 'loading'}
-          className="bg-[#FF6B35] hover:bg-[#F77F00] text-white group shrink-0"
-        >
-          {state === 'loading' ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <>
-              Get Access
-              <ArrowRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-1" />
-            </>
-          )}
-        </Button>
+        <button type="submit" disabled={state === 'loading'} className="action shrink-0">
+          {state === 'loading' ? 'Sending…' : 'Get access'}
+        </button>
       </form>
       {state === 'error' && (
-        <p className="text-red-400 text-xs mt-2">{errorMsg}</p>
+        <p role="alert" className="mt-2 text-sm text-ink">
+          {errorMsg}
+        </p>
       )}
     </div>
   );

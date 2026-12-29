@@ -3,15 +3,15 @@
 import { useState, useRef, useEffect, KeyboardEvent } from 'react';
 import { ArrowUp } from 'lucide-react';
 import { useOracleChat } from '../../hooks/useOracleChat';
-import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { OracleHeader } from '@/components/oracle/OracleHeader';
 import { OracleGuideModal } from '@/components/oracle/OracleGuideModal';
 import { OracleSettingsPanel } from '@/components/oracle/OracleSettingsPanel';
 import { OracleEmptyState } from '@/components/oracle/OracleEmptyState';
 import { OracleThinkingState } from '@/components/oracle/OracleThinkingState';
 import { UserBubble, AssistantBubble } from '@/components/oracle/OracleMessage';
-import { OracleSourcesSidebar } from '@/components/oracle/OracleSourcesSidebar';
+import { OracleSourcesList } from '@/components/oracle/OracleSourcesList';
 import { AppShell } from '@/components/shell';
+import Dialog from '@/components/ui/Dialog';
 
 export default function OraclePage() {
   const {
@@ -37,7 +37,7 @@ export default function OraclePage() {
   const hasMessages = messages.length > 0;
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messages.length > 0) bottomRef.current?.scrollIntoView({ block: 'nearest' });
   }, [messages, isLoading]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -65,7 +65,7 @@ export default function OraclePage() {
 
   const handleCitationClick = (n: number) => {
     setHighlightedSource(n);
-    if (window.innerWidth < 768) {
+    if (window.innerWidth < 1024) {
       setShowSourcesSheet(true);
     }
     setTimeout(() => setHighlightedSource(null), 3000);
@@ -95,119 +95,104 @@ export default function OraclePage() {
     setHighlightedSource(null);
   };
 
+  const filterCount = [
+    (activeFilters.mode ?? 'both') !== 'both',
+    (activeFilters.search_type ?? 'hybrid') !== 'hybrid',
+    activeFilters.start_date || activeFilters.end_date,
+    activeFilters.gpe_filter?.length,
+  ].filter(Boolean).length;
+
   return (
     <AppShell fullBleed>
-    <div className="h-screen bg-[#0A1628] text-white flex flex-col overflow-hidden">
+      <main className="flex h-full flex-col">
+        <OracleHeader
+          onGuide={() => setShowGuide(true)}
+          onFilters={() => setShowSettings(true)}
+          onNewSession={handleClearSession}
+          onSources={() => setShowSourcesSheet(true)}
+          hasMessages={hasMessages}
+          filterCount={filterCount}
+        />
 
-      <OracleHeader
-        onGuide={() => setShowGuide(true)}
-        onSettings={() => setShowSettings(true)}
-        onNewSession={handleClearSession}
-        onSources={() => setShowSourcesSheet(true)}
-        hasMessages={hasMessages}
-      />
-
-      <div className="flex-1 flex overflow-hidden min-h-0">
-
-        <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-
-          <div className="flex-1 overflow-y-auto px-4 md:px-6 py-4">
-            {!hasMessages ? (
-              <OracleEmptyState onQuery={handleQueryInject} />
-            ) : (
-              <>
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="rings relative flex-1 overflow-y-auto px-4 py-6 md:px-8">
+              {hasMessages ? <h1 className="sr-only">Ask Oracle</h1> : <OracleEmptyState onQuery={handleQueryInject} />}
+              <div role="log" aria-label="Conversation">
                 {messages.map((msg) =>
                   msg.role === 'user' ? (
                     <UserBubble key={msg.id} msg={msg} />
                   ) : (
-                    <AssistantBubble
-                      key={msg.id}
-                      msg={msg}
-                      onCitationClick={handleCitationClick}
-                    />
+                    <AssistantBubble key={msg.id} msg={msg} onCitationClick={handleCitationClick} />
                   )
                 )}
-                {isLoading && <OracleThinkingState />}
-                {error && (
-                  <div className="max-w-2xl mx-auto mb-4">
-                    <div className="text-sm text-red-400 py-2 px-3 rounded-lg bg-red-500/10 border border-red-500/20">
-                      {error}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-            <div ref={bottomRef} />
-          </div>
+              </div>
+              {isLoading && <OracleThinkingState />}
+              {error && (
+                <p role="alert" className="context mx-auto max-w-2xl">
+                  {error}
+                </p>
+              )}
+              <div ref={bottomRef} />
+            </div>
 
-          <div className="border-t border-white/10 px-4 py-4 pb-safe flex-shrink-0">
-            <div className="max-w-2xl mx-auto">
-              <div className="flex gap-2 items-end bg-[#1a2a4a] border border-white/10 rounded-2xl px-4 py-2.5 focus-within:border-[#FF6B35]/40 transition-colors">
+            <div className="shrink-0 border-t border-line px-4 py-4 md:px-8">
+              <div className="mx-auto flex max-w-2xl items-end gap-2 rounded-xl border border-edge bg-panel py-2 pl-4 pr-2 transition-colors focus-within:border-primary">
                 <textarea
                   ref={textareaRef}
                   value={input}
                   onChange={handleInputChange}
                   onKeyDown={handleKeyDown}
-                  placeholder="Ask an intelligence question..."
+                  aria-label="Your question"
+                  aria-describedby="composer-hint"
+                  placeholder="Ask a question"
                   rows={1}
-                  className="flex-1 bg-transparent text-sm text-white placeholder-gray-500 focus:outline-none resize-none min-h-[26px] max-h-[200px] py-1 leading-relaxed overflow-y-hidden"
+                  className="max-h-[200px] min-h-11 flex-1 resize-none bg-transparent py-2.5 leading-normal text-ink placeholder:text-fg-muted focus-visible:outline-none"
                 />
                 <button
                   type="button"
                   onClick={handleSend}
                   disabled={!input.trim() || isLoading}
-                  aria-label="Send message"
-                  className="flex-shrink-0 w-8 h-8 rounded-xl bg-[#FF6B35] text-white flex items-center justify-center hover:bg-[#FF6B35]/80 active:bg-[#FF6B35]/70 disabled:opacity-40 disabled:cursor-not-allowed transition-colors self-end mb-0.5"
+                  aria-label="Send"
+                  className="action h-11 w-11 shrink-0 !px-0"
                 >
-                  <ArrowUp size={15} />
+                  <ArrowUp aria-hidden className="h-5 w-5" />
                 </button>
               </div>
-              <div className="text-center mt-1.5 text-xs text-gray-700">
-                Enter to send · Shift+Enter for new line
-              </div>
+              <p id="composer-hint" className="mt-2 hidden text-center text-sm text-fg-muted md:block">
+                Enter to send, Shift + Enter for a new line
+              </p>
             </div>
           </div>
+
+          {hasMessages && (
+            <aside aria-labelledby="sources-title" className="relative hidden w-96 shrink-0 overflow-y-auto border-l border-line bg-panel px-7 py-6 lg:block">
+              <h2 id="sources-title" className="mb-2 text-lg">
+                Sources
+              </h2>
+              <OracleSourcesList sources={allSources} highlighted={highlightedSource} />
+            </aside>
+          )}
         </div>
+      </main>
 
-        <OracleSourcesSidebar
-          sources={allSources}
-          highlightedSource={highlightedSource}
-          isVisible={true}
-        />
-      </div>
-
-      <BottomSheet
-        open={showSourcesSheet}
-        onClose={() => setShowSourcesSheet(false)}
-        title="Sources & Analysis"
-        heightClass="h-[75vh]"
-        className="bg-[#0d1d35]"
-      >
-        <OracleSourcesSidebar
-          sources={allSources}
-          highlightedSource={highlightedSource}
-          isVisible={true}
-          embedded={true}
-        />
-      </BottomSheet>
-
+      <Dialog open={showSourcesSheet} onClose={() => setShowSourcesSheet(false)} title="Sources" variant="side">
+        <OracleSourcesList sources={allSources} highlighted={highlightedSource} />
+      </Dialog>
       <OracleGuideModal
         open={showGuide}
         onClose={() => setShowGuide(false)}
         onQuerySelect={(q) => {
-          handleQueryInject(q);
           setShowGuide(false);
+          handleQueryInject(q);
         }}
       />
-
       <OracleSettingsPanel
         open={showSettings}
         onClose={() => setShowSettings(false)}
         activeFilters={activeFilters}
         setActiveFilters={setActiveFilters}
-        onClearSession={handleClearSession}
       />
-    </div>
     </AppShell>
   );
 }

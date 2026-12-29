@@ -64,10 +64,12 @@ class _FakeCursor:
         if self._last == "nodes":
             limit = params[1] if params and len(params) > 1 else len(self._node_rows)
             rows = self._node_rows[:limit]
-            # Mirror what Postgres would return for the slim projection: the two
+            # Mirror what Postgres would return for the lighter projections: the
             # heavy columns are selected as literal NULL, so they never leave the DB.
             if "NULL AS summary" in sql:
-                rows = [r[:2] + (None, None) + r[4:] for r in rows]
+                rows = [r[:2] + (None,) + r[3:] for r in rows]
+            if "NULL AS key_entities" in sql:
+                rows = [r[:3] + (None,) + r[4:] for r in rows]
             self._result = rows
         else:
             selected = set(params[1]) if params and len(params) > 1 else set()
@@ -179,6 +181,15 @@ def test_full_projection_still_transfers_heavy_fields(monkeypatch):
     assert "NULL AS summary" not in node_sql
     node = resp["data"]["nodes"][0]
     assert node["summary"] == "summary 1"
+    assert node["key_entities"] == ["Entity A", "Entity B"]
+
+
+@pytest.mark.unit
+def test_browse_projection_drops_only_the_summary(monkeypatch):
+    """The Storylines page searches entities, so they must survive."""
+    resp, _ = _call(monkeypatch, [_node_row(1, 0.9)], [], view=GraphView.browse)
+    node = resp["data"]["nodes"][0]
+    assert node["summary"] is None
     assert node["key_entities"] == ["Entity A", "Entity B"]
 
 

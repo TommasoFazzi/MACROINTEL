@@ -5,7 +5,7 @@ export function middleware() {
 
   const csp = [
     "default-src 'self'",
-    // unsafe-eval required by mapbox-gl (WebGL shader compilation) and sigma/graphology-layout-forceatlas2
+    // unsafe-eval required by mapbox-gl (WebGL shader compilation)
     `script-src 'self' 'nonce-${nonce}' 'unsafe-eval' blob: *.mapbox.com *.googletagmanager.com`,
     "style-src 'self' 'unsafe-inline' *.mapbox.com",
     "img-src 'self' data: blob: *.mapbox.com *.google-analytics.com",

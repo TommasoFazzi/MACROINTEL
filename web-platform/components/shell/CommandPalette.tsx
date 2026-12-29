@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CornerDownLeft, FileText, Globe, LayoutDashboard, Network, Search, Sparkles } from 'lucide-react';
+import { CornerDownLeft, Network, Search, Sparkles } from 'lucide-react';
 import { useGraphNetwork } from '@/hooks/useStories';
-import { ROMANIA_ENABLED } from '@/lib/features';
+import { matchesQuery, storylineHref } from '@/lib/storylines';
+import { NAV_ITEMS } from './navigation';
 
 type Command = {
   id: string;
@@ -20,7 +21,7 @@ const MAX_STORYLINE_RESULTS = 6;
 /**
  * ⌘K / Ctrl+K palette. Three sources, in priority order:
  *   1. routes (always available, works offline)
- *   2. storylines matched by title, from the graph the /stories route already polls
+ *   2. storylines matched by title or entity, from the graph the /stories route also uses
  *   3. a fallthrough "ask Oracle" entry, so any typed text is never a dead end
  *
  * Storyline results degrade silently to nothing when the API is unreachable — routes and the
@@ -42,7 +43,7 @@ export default function CommandPalette({
   const listRef = useRef<HTMLDivElement>(null);
 
   // Only fetched once the palette has been opened: the shell mounts on every app route, and
-  // the graph is a heavy payload (~0.5 MB, polled every 60s) nobody needs until they search.
+  // the graph is a heavy payload (a few hundred KB) nobody needs until they search.
   // The flag must gate the fetch itself — gating only the data still downloaded it everywhere.
   const [everOpened, setEverOpened] = useState(open);
   // Open/close transitions adjust state during render (not in an effect, which re-renders).
@@ -64,21 +65,19 @@ export default function CommandPalette({
   const commands = useMemo<Command[]>(() => {
     const q = query.trim().toLowerCase();
 
-    const routes: Command[] = (
-      [
-        { id: 'r-dashboard', label: 'Dashboard', group: 'Navigate', Icon: LayoutDashboard, run: () => router.push('/dashboard') },
-        { id: 'r-insights', label: 'Insights', group: 'Navigate', Icon: FileText, run: () => router.push('/insights') },
-        { id: 'r-stories', label: 'Narrative Graph', group: 'Navigate', Icon: Network, run: () => router.push('/stories') },
-        { id: 'r-oracle', label: 'Oracle', group: 'Navigate', Icon: Sparkles, run: () => router.push('/oracle') },
-        ...(ROMANIA_ENABLED
-          ? [{ id: 'r-romania', label: 'Romania', group: 'Navigate' as const, Icon: Globe, run: () => router.push('/romania') }]
-          : []),
-      ] satisfies Command[]
-    ).filter((c) => !q || c.label.toLowerCase().includes(q));
+    const routes: Command[] = NAV_ITEMS.filter((item) => !q || item.label.toLowerCase().includes(q)).map(
+      ({ href, label, Icon }) => ({
+        id: `r-${href}`,
+        label,
+        group: 'Navigate' as const,
+        Icon,
+        run: () => router.push(href),
+      })
+    );
 
     const stories: Command[] = q
       ? storylines
-          .filter((n) => n.title?.toLowerCase().includes(q))
+          .filter((n) => matchesQuery(n, q))
           .slice(0, MAX_STORYLINE_RESULTS)
           .map((n) => ({
             id: `s-${n.id}`,
@@ -86,7 +85,7 @@ export default function CommandPalette({
             hint: `${n.article_count} articles`,
             group: 'Storylines' as const,
             Icon: Network,
-            run: () => router.push(`/stories?storyline=${n.id}`),
+            run: () => router.push(storylineHref(n.id)),
           }))
       : [];
 
@@ -112,7 +111,6 @@ export default function CommandPalette({
     function onKey(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        restoreFocusRef.current = document.activeElement as HTMLElement | null;
         onOpenChange(true);
       }
     }
@@ -124,8 +122,10 @@ export default function CommandPalette({
   useEffect(() => {
     if (!open) {
       restoreFocusRef.current?.focus?.();
+      restoreFocusRef.current = null;
       return;
     }
+    restoreFocusRef.current = document.activeElement as HTMLElement | null;
     inputRef.current?.focus();
   }, [open]);
 
@@ -140,6 +140,9 @@ export default function CommandPalette({
     if (e.key === 'Escape') {
       e.preventDefault();
       close();
+    } else if (e.key === 'Tab') {
+      // Options are reached with the arrows; the input is the dialog's only tab stop.
+      e.preventDefault();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       setCursor((c) => (commands.length ? (c + 1) % commands.length : 0));
@@ -168,11 +171,11 @@ export default function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="w-full max-w-xl overflow-hidden rounded-xl border border-white/10 bg-[rgba(13,26,45,0.98)] shadow-[0_24px_70px_rgba(0,0,0,0.6)]"
+        className="w-full max-w-xl overflow-hidden rounded-xl border border-edge bg-panel shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onKeyDown}
       >
-        <div className="flex items-center gap-3 border-b border-white/[0.06] px-4">
+        <div className="flex items-center gap-3 border-b border-line px-4">
           <Search className="h-4 w-4 shrink-0 text-fg-subtle" strokeWidth={1.8} />
           <input
             ref={inputRef}
@@ -181,16 +184,21 @@ export default function CommandPalette({
               setQuery(e.target.value);
               setCursor(0);
             }}
-            placeholder="Go to a page, find a storyline, or ask Oracle…"
-            className="h-14 w-full bg-transparent text-base text-foreground outline-none placeholder:text-fg-subtle"
-            aria-label="Search"
+            placeholder="Search a country, person or topic…"
+            className="h-14 w-full bg-transparent text-base text-foreground focus-visible:outline-none placeholder:text-fg-muted"
+            aria-label="Search pages and storylines"
+            role="combobox"
+            aria-expanded
+            aria-controls="command-options"
+            aria-autocomplete="list"
+            aria-activedescendant={commands[cursor] ? `command-${commands[cursor].id}` : undefined}
           />
-          <kbd className="shrink-0 rounded border border-white/10 px-1.5 py-0.5 font-mono text-meta text-fg-subtle">
+          <kbd className="shrink-0 rounded border border-line px-1.5 py-0.5 text-sm text-fg-subtle">
             ESC
           </kbd>
         </div>
 
-        <div ref={listRef} className="max-h-[52vh] overflow-y-auto py-2">
+        <div ref={listRef} id="command-options" role="listbox" aria-label="Results" className="max-h-[52vh] overflow-y-auto py-2">
           {commands.length === 0 && (
             <p className="px-4 py-6 text-center text-sm text-fg-subtle">No matches.</p>
           )}
@@ -199,14 +207,18 @@ export default function CommandPalette({
             lastGroup = cmd.group;
             const active = i === cursor;
             return (
-              <div key={cmd.id}>
+              <div key={cmd.id} role="presentation">
                 {header && (
-                  <div className="px-4 pb-1 pt-3 font-mono text-meta uppercase tracking-[0.12em] text-fg-subtle">
+                  <div role="presentation" className="px-4 pb-1 pt-3 text-sm font-medium text-fg-muted">
                     {header}
                   </div>
                 )}
                 <button
                   type="button"
+                  id={`command-${cmd.id}`}
+                  role="option"
+                  aria-selected={active}
+                  tabIndex={-1}
                   data-active={active}
                   onMouseEnter={() => setCursor(i)}
                   onClick={() => {
@@ -214,13 +226,13 @@ export default function CommandPalette({
                     close();
                   }}
                   className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors duration-instant ${
-                    active ? 'bg-accent-info/12 text-foreground' : 'text-fg-muted'
+                    active ? 'bg-panel-raised text-ink' : 'text-foreground'
                   }`}
                 >
                   <cmd.Icon className="h-4 w-4 shrink-0" strokeWidth={1.8} />
-                  <span className="truncate text-sm">{cmd.label}</span>
+                  <span className="truncate">{cmd.label}</span>
                   {cmd.hint && (
-                    <span className="ml-auto shrink-0 font-mono text-meta text-fg-subtle">{cmd.hint}</span>
+                    <span className="ml-auto shrink-0 text-sm text-fg-subtle">{cmd.hint}</span>
                   )}
                   {active && !cmd.hint && (
                     <CornerDownLeft className="ml-auto h-3.5 w-3.5 shrink-0 text-fg-subtle" />

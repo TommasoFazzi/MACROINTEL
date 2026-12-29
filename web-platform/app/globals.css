@@ -69,6 +69,18 @@
   --color-accent-info: var(--accent-info);
   --color-fg-muted: var(--fg-muted);
   --color-fg-subtle: var(--fg-subtle);
+  --color-on-accent: var(--on-accent);
+
+  /* App surfaces: panel on the page, raised for hover/selected rows and inputs */
+  --color-panel: var(--panel);
+  --color-panel-raised: var(--panel-raised);
+  /* Defined only inside AppShell (components/shell/app.css) */
+  --color-ink: var(--ink);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-dot: var(--dot);
+  --color-next: var(--next);
+  --color-chrome: var(--chrome);
 
   /* Data-category scale — mirrors lib/communityColors.ts COMMUNITY_PALETTE 1:1 */
   --color-data-1: var(--data-1);
@@ -148,10 +160,17 @@
   /* Text grays consolidated to two tokens, both >= 4.5:1 on --background (#0A1628).
      Replaces the literal #64748b (3.81:1 on this bg — fails AA) used in 14 components. */
   --fg-muted: #94a3b8; /* 7.07:1 */
-  --fg-subtle: #7C8DA6; /* 5.29:1 — dimmer than fg-muted but still AA */
+  --fg-subtle: #8596AE; /* 6:1 on the page, 4.9:1 on --panel-raised — dimmer than fg-muted but still AA */
+  --on-accent: #1a1206; /* text on orange: white is only 2.84:1 there */
+
+  --panel: #101D31;
+  --panel-raised: #1A2940;
+
+  /* Height taken by the mobile tab bar (AppShell); 0 where the side rail is used instead. */
+  --tabbar-h: calc(4rem + env(safe-area-inset-bottom));
 
   /* Data-category scale — mirrors lib/communityColors.ts COMMUNITY_PALETTE 1:1.
-     Keep both in sync: JS consumers (sigma, mapbox, canvas) can't read CSS custom
+     Keep both in sync: JS consumers (mapbox, canvas) can't read CSS custom
      properties, so the hex source of truth is duplicated here for CSS/Tailwind use. */
   --data-1: #FF6B35;
   --data-2: #00A8E8;
@@ -202,6 +221,10 @@
   --shadow-glow-blue: 0 0 30px rgba(0, 168, 232, 0.3);
 }
 
+@media (min-width: 768px) {
+  :root { --tabbar-h: 0px; }
+}
+
 /* Light mode override (optional, for future use) */
 .light {
   --background: #ffffff;
@@ -231,21 +254,6 @@
   100% { transform: translateY(100%); }
 }
 
-@keyframes float {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(30px, -30px); }
-}
-
-@keyframes pulse-custom {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
-
-@keyframes border-rotate {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
-}
-
 @keyframes fadeInUp {
   from {
     opacity: 0;
@@ -257,37 +265,9 @@
   }
 }
 
-@keyframes ripple-animation {
-  to {
-    transform: scale(4);
-    opacity: 0;
-  }
-}
-
-@keyframes gradient-shift {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-}
-
-/* Landing redesign keyframes (prototipo Landing Page.html) */
-@keyframes ticker {
-  0% { transform: translateX(0); }
-  100% { transform: translateX(-50%); }
-}
-
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.4; transform: scale(0.8); }
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes borderGlow {
-  0%, 100% { border-color: rgba(255, 107, 53, 0.3); }
-  50% { border-color: rgba(255, 107, 53, 0.7); }
 }
 
 @keyframes gradientShift {
@@ -303,38 +283,6 @@
   animation: scanline 8s linear infinite;
 }
 
-.animate-float {
-  animation: float 8s ease-in-out infinite;
-}
-
-.animate-float-delayed {
-  animation: float 8s ease-in-out infinite -4s;
-}
-
-.animate-pulse-custom {
-  animation: pulse-custom 2s ease-in-out infinite;
-}
-
-.animate-border-rotate {
-  animation: border-rotate 3s linear infinite;
-}
-
-.animate-fadeInUp {
-  animation: fadeInUp 0.8s ease-out forwards;
-}
-
-.animate-gradient {
-  background-size: 200% 200%;
-  animation: gradient-shift 3s ease infinite;
-}
-
-/* Staggered animation delays */
-.animation-delay-100 { animation-delay: 100ms; }
-.animation-delay-200 { animation-delay: 200ms; }
-.animation-delay-300 { animation-delay: 300ms; }
-.animation-delay-400 { animation-delay: 400ms; }
-.animation-delay-500 { animation-delay: 500ms; }
-
 /* ============================================
    Gradient Utilities
    ============================================ */
@@ -346,23 +294,6 @@
   color: transparent;
   -webkit-text-fill-color: transparent;
   animation: gradientShift 4s ease infinite;
-}
-
-.gradient-border {
-  position: relative;
-}
-
-.gradient-border::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  background: linear-gradient(135deg, var(--color-orange-500), var(--color-blue-500));
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
 }
 
 /* ============================================
@@ -473,52 +404,6 @@
   background: var(--accent-info);
 }
 
-.ticker-wrap {
-  overflow: hidden;
-  width: 100%;
-  position: relative;
-}
-.ticker-wrap::before,
-.ticker-wrap::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 80px;
-  z-index: 2;
-}
-.ticker-wrap::before {
-  left: 0;
-  background: linear-gradient(90deg, var(--background), transparent);
-}
-.ticker-wrap::after {
-  right: 0;
-  background: linear-gradient(-90deg, var(--background), transparent);
-}
-.ticker-track {
-  display: flex;
-  gap: 0;
-  animation: ticker 60s linear infinite;
-  width: max-content;
-}
-.ticker-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 32px;
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 11px;
-  color: var(--fg-muted);
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
-  white-space: nowrap;
-}
-.ticker-item .dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
 /* ============================================
    Glassmorphism
    ============================================ */
@@ -527,13 +412,6 @@
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.glass-light {
-  background: rgba(255, 255, 255, 0.05);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 /* ============================================
@@ -572,7 +450,19 @@
   }
 
   html {
-    scroll-behavior: smooth;
+    color-scheme: dark;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  /* One visible focus ring everywhere; components must not remove it. */
+  :focus-visible {
+    outline: 2px solid var(--accent-info);
+    outline-offset: 2px;
   }
 
   /* Single shared background + texture for the whole document (redesign-frontend-live-surface:
@@ -614,15 +504,6 @@
    Safe Area Insets (iPhone notch / Dynamic Island)
    ============================================ */
 
-/* Utility classes for safe-area-aware padding */
-.pb-safe {
-  padding-bottom: max(1rem, env(safe-area-inset-bottom));
-}
-
-.pt-safe {
-  padding-top: max(0px, env(safe-area-inset-top));
-}
-
 /* Bottom sheet gets extra space above home indicator */
 .bottom-sheet-safe {
   padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
@@ -660,13 +541,7 @@
    Reduced Motion
    ============================================ */
 @media (prefers-reduced-motion: reduce) {
-  .animate-scanline,
-  .animate-float,
-  .animate-float-delayed,
-  .animate-pulse-custom,
-  .animate-border-rotate,
-  .animate-fadeInUp,
-  .animate-gradient {
+  .animate-scanline {
     animation: none !important;
   }
 

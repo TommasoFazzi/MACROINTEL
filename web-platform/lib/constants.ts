@@ -1,10 +1,8 @@
 /**
- * Cross-surface constants. Single source of truth so the same fact never
- * appears as five different numbers across the site (Hero, Footer, About,
- * layout metadata, OG image, dashboard guide all consumed this independently).
+ * Cross-surface constants: the same fact must not appear as different numbers across the site.
+ *
+ * Counted from `config/feeds.yaml`: 56 feeds, minus the 12 of the switched-off Romania vertical,
+ * minus 2 unsupported ones. Update both, and SOURCES in `lib/landing/content.ts`, when it changes.
  */
-
-// `config/feeds.yaml` defines 56 RSS feeds, but some are known to be broken
-// at any given time (see CLAUDE.md feed-staleness notes). Static and rounded
-// down on purpose: true regardless of API/build state, no build-time dependency.
-export const SOURCE_COUNT = '50+';
+export const FEED_COUNT = 42;
+export const SOURCE_COUNT = 36;

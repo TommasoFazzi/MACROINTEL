@@ -1,78 +1,39 @@
-'use client';
-
-import { AlertTriangle, RefreshCw, WifiOff, ServerCrash } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-
 interface ErrorStateProps {
+  /** `partial`: one part of a page failed; the others stand in for the whole page. */
   type?: 'offline' | 'server' | 'partial';
   message?: string;
   onRetry?: () => void;
 }
 
+const MESSAGES = {
+  offline: 'Check your connection, then try again.',
+  server: 'The service is not answering right now. Try again in a few minutes.',
+  partial: 'This part could not be loaded.',
+};
+
 export default function ErrorState({ type = 'server', message, onRetry }: ErrorStateProps) {
-  const isOffline = type === 'offline';
-  const isPartial = type === 'partial';
+  const text = message ?? MESSAGES[type];
+  const retry = onRetry && (
+    <button type="button" onClick={onRetry} className={`action ${type === 'partial' ? 'action-quiet' : ''}`}>
+      Try again
+    </button>
+  );
 
-  const Icon = isOffline ? WifiOff : isPartial ? AlertTriangle : ServerCrash;
-
-  const defaultMessages = {
-    offline: 'No connection. Please check your internet.',
-    server: 'Cannot connect to the API. The server may be offline.',
-    partial: 'An error occurred while loading data.',
-  };
-
-  const displayMessage = message || defaultMessages[type];
-
-  // Partial error - inline style
-  if (isPartial) {
+  if (type === 'partial') {
     return (
-      <div className="flex items-center gap-3 p-4 rounded-lg border border-yellow-500/30 bg-yellow-500/10">
-        <Icon className="w-5 h-5 text-yellow-400 flex-shrink-0" />
-        <p className="text-sm text-yellow-400">{displayMessage}</p>
-        {onRetry && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onRetry}
-            className="ml-auto text-yellow-400 hover:text-yellow-300 hover:bg-yellow-500/10"
-          >
-            <RefreshCw className="w-4 h-4 mr-1" />
-            Retry
-          </Button>
-        )}
+      <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-panel p-4">
+        <p>{text}</p>
+        {retry}
       </div>
     );
   }
-
-  // Full page error
   return (
-    <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-4">
-      <div className="w-20 h-20 flex items-center justify-center bg-[#FF6B35]/10 rounded-full mb-6">
-        <Icon className="w-10 h-10 text-[#FF6B35]" />
+    <div role="alert" className="mx-auto flex min-h-[60dvh] max-w-md flex-col items-start justify-center gap-5 px-4">
+      <div>
+        <h1 className="text-2xl">{type === 'offline' ? 'You are offline' : 'This page could not be loaded'}</h1>
+        <p className="mt-2 text-fg-muted">{text}</p>
       </div>
-
-      <h2 className="text-xl font-bold text-white mb-2">
-        {isOffline ? 'You are offline' : 'Connection error'}
-      </h2>
-
-      <p className="text-gray-400 max-w-md mb-6">
-        {displayMessage}
-      </p>
-
-      {onRetry && (
-        <Button
-          onClick={onRetry}
-          className="bg-[#FF6B35] hover:bg-[#FF6B35]/90 text-white"
-        >
-          <RefreshCw className="w-4 h-4 mr-2" />
-          Retry connection
-        </Button>
-      )}
-
-      <p className="text-sm text-gray-500 mt-8">
-        If the problem persists, verify the backend is running on{' '}
-        <code className="text-[#00A8E8]">localhost:8000</code>
-      </p>
+      {retry}
     </div>
   );
 }

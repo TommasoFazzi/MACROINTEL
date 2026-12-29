@@ -79,7 +79,7 @@ export function useOracleChat() {
 
         if (!response.ok) {
           const err = await response.json().catch(() => ({}));
-          throw new Error(err.detail ?? `HTTP ${response.status}`);
+          throw new Error(typeof err.detail === 'string' ? err.detail : 'Oracle is not answering right now. Try again in a few minutes.');
         }
 
         const json = await response.json();
@@ -104,9 +104,9 @@ export function useOracleChat() {
         setMessages((prev) => [...prev, assistantMsg]);
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') {
-          setError('Richiesta scaduta. Riprova.');
+          setError('The answer took too long. Try again, or ask a narrower question.');
         } else {
-          setError(err instanceof Error ? err.message : 'Errore sconosciuto');
+          setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
         }
       } finally {
         setIsLoading(false);

@@ -38,17 +38,19 @@ flowchart LR
         S1["GET /graph
         Full narrative graph (nodes + links + stats)
         Includes: emerging + active + stabilized
-        Cache: 1h per (min_weight, min_momentum)"]
+        view: full, slim, browse (no summaries)
+        Cache: 1h per parameter combination"]
         S2["GET /communities
         Theme listing
         id, size, community_name, top_storylines, key_entities"]
+        S2B["GET /updates
+        Articles linked on the last pipeline day,
+        per active storyline"]
         S3["GET /
         Paginated storyline list
         default: emerging + active"]
         S4["GET /{id}
-        Detail + related storylines + recent articles"]
-        S5["GET /{id}/network
-        Ego network: node + neighbors + connecting edges"]
+        Detail + theme + related storylines + recent articles with links"]
         S6["GET /tickers
         Ticker mention counts across storylines"]
         S7["GET /ticker/{ticker}

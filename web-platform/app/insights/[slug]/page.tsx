@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
-import { Calendar, ArrowLeft, Lock, ArrowRight } from 'lucide-react';
 import { AppShell } from '@/components/shell';
-import { editorialSerif } from '@/lib/fonts';
 import WaitlistInline from '@/components/insights/WaitlistInline';
-import { MarkdownContent } from '@/components/ui/MarkdownContent';
+import Copy from '@/components/ui/Copy';
+import { cleanTitle } from '@/lib/briefing';
+import { formatDay } from '@/lib/storylines';
 
 const BASE = process.env.INTELLIGENCE_API_URL || 'http://localhost:8000';
 
@@ -63,13 +63,13 @@ export async function generateMetadata({
   };
 }
 
-function formatDate(iso: string | null): string {
-  if (!iso) return '';
-  return new Date(iso).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
+/**
+ * The API cuts the text in two, sometimes mid-sentence, and starts it with a cover (title, period,
+ * a made-up analyst name) that the page header replaces.
+ */
+function bodyOf({ executive_summary: start, content_preview: rest }: InsightDetail): string {
+  const text = /[.!?:*]$/.test(start) ? `${start}\n\n${rest}` : `${start} ${rest}`;
+  return text.replace(/^#\s[^\n]*\n(?:\s*\*\*[^\n]*\n)*\s*(?:---\s*\n)?/, '');
 }
 
 export default async function InsightPage({
@@ -110,93 +110,37 @@ export default async function InsightPage({
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
 
-      <main className={`${editorialSerif.variable} min-h-screen bg-[#0A1628] pb-20 pt-8`}>
-        <div className="max-w-3xl mx-auto px-6">
-          {/* Back link */}
-          <Link
-            href="/insights"
-            className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-[#FF6B35] transition-colors mb-8"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            All briefings
+      <main className="mx-auto max-w-3xl px-4 pb-16 pt-6 md:px-8">
+        <nav aria-label="Where you are" className="flex gap-2.5 text-[0.9375rem] text-fg-muted">
+          <Link href="/insights" className="font-medium text-primary underline-offset-4 hover:underline">
+            Public briefings
           </Link>
+          <span aria-hidden>/</span>
+          <span aria-current="page">{formatDay(insight.published_at)}</span>
+        </nav>
+        <header className="border-b border-line pb-8 pt-5">
+          <p className="text-fg-muted">
+            <time dateTime={insight.published_at ?? undefined}>{formatDay(insight.published_at, 'long')}</time>
+          </p>
+          <h1 className="mt-2 page-title">{cleanTitle(insight.title)}</h1>
+        </header>
 
-          {/* Meta */}
-          <div className="flex items-center gap-3 mb-4 flex-wrap">
-            {insight.category && (
-              <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-[#FF6B35]/10 text-[#FF6B35] border border-[#FF6B35]/20">
-                {insight.category}
-              </span>
-            )}
-            {insight.published_at && (
-              <span className="flex items-center gap-1 text-xs text-gray-500">
-                <Calendar className="w-3 h-3" />
-                <time dateTime={insight.published_at}>{formatDate(insight.published_at)}</time>
-              </span>
-            )}
-          </div>
+        <div className="py-8">
+          <Copy content={bodyOf(insight)} />
+        </div>
 
-          {/* Title */}
-          <h1 className="text-3xl md:text-4xl font-extrabold text-white mb-8 leading-tight">
-            {insight.title}
-          </h1>
-
-          {/* Executive Summary (always visible) */}
-          <section className="mb-8">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-[#FF6B35] mb-3">
-              Executive Summary
-            </h2>
-            <MarkdownContent
-              content={insight.executive_summary}
-              variant="editorial"
-              className="text-gray-300"
-            />
+        {insight.is_truncated && (
+          <section className="context !p-6">
+            <h2 className="text-lg">Read the full analysis</h2>
+            <p className="mb-4 mt-1">Join the waitlist to receive your access code. It is free.</p>
+            <WaitlistInline />
           </section>
-
-          {/* Content preview (first half of body) */}
-          {insight.content_preview && (
-            <section className="mb-8">
-              <MarkdownContent content={insight.content_preview} className="text-gray-400" />
-            </section>
-          )}
-
-          {/* Value First paywall — CTA box with inline email capture */}
-          {insight.is_truncated && (
-            <div className="relative rounded-xl border border-[#FF6B35]/30 bg-[#1a2332]/80 p-8 my-8">
-              {/* Orange accent top */}
-              <div className="absolute inset-x-0 top-0 h-[2px] rounded-t-xl bg-gradient-to-r from-transparent via-[#FF6B35] to-transparent" />
-
-              <div className="flex items-center gap-2 text-[#FF6B35] mb-3">
-                <Lock className="w-5 h-5" />
-                <span className="font-semibold">Read the Full Analysis</span>
-              </div>
-
-              <p className="text-gray-400 text-sm mb-5">
-                This briefing continues with detailed analysis, trade signal assessment, and narrative tracking data.
-                Join the waitlist to receive your access code.
-              </p>
-
-              <WaitlistInline />
-
-              <p className="text-gray-600 text-xs mt-4">
-                Free. No credit card required. We&apos;ll send you an access code within 24 hours.
-              </p>
-            </div>
-          )}
-
-          {/* Authenticated users CTA */}
-          <div className="mt-10 pt-8 border-t border-white/5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <p className="text-gray-500 text-sm">
-              Already have access?
-            </p>
-            <Link
-              href="/dashboard"
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#FF6B35]/10 hover:bg-[#FF6B35]/20 text-[#FF6B35] border border-[#FF6B35]/30 rounded-lg text-sm font-medium transition-colors"
-            >
-              Continue in MACROINTEL Dashboard
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
+        )}
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-8">
+          <p>Looking for the latest news?</p>
+          <Link href="/dashboard" className="action action-quiet">
+            Open today&apos;s briefing
+          </Link>
         </div>
       </main>
     </AppShell>

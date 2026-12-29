@@ -59,7 +59,7 @@ C4Container
 | **Frontend UI** | React + Tailwind CSS + Shadcn/ui | 19 / 4 |
 | **Frontend data fetching** | SWR | — |
 | **Map visualization** | Mapbox GL | — |
-| **Graph visualization** | react-force-graph-2d (Canvas 2D) | — |
+| **Graph visualization** | Canvas 2D, no library | — |
 | **Backend framework** | FastAPI + uvicorn | 0.128 |
 | **Backend language** | Python | 3.12 |
 | **NLP** | spaCy (xx_ent_wiki_sm) + sentence-transformers | 3.8 / 5.6 |

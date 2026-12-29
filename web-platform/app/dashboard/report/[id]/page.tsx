@@ -1,519 +1,211 @@
 'use client';
 
-import { use, useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
-import { useReportDetail, useReports, useReportCompare } from '@/hooks/useDashboard';
-import { parseReport } from '@/lib/parseReport';
+import { use, useCallback, useEffect, useMemo, useState } from 'react';
+import { ErrorState } from '@/components/dashboard';
+import { DayStepper, KeepReading, useNeighbours } from '@/components/report/BriefingNeighbours';
+import CompareBriefing from '@/components/report/CompareBriefing';
+import MarketStrip from '@/components/report/MarketStrip';
+import { AllSources, DevelopmentArticle, TextSection, TrackedStorylines } from '@/components/report/ReportSections';
 import { AppShell } from '@/components/shell';
-import { editorialSerif } from '@/lib/fonts';
-import { MarketTickers } from '@/components/report/MarketTickers';
-import { ComparisonDelta } from '@/components/report/ComparisonDelta';
-import {
-  TableOfContents,
-  AccordionSection,
-  SourcesSidebar,
-} from '@/components/report/ReportSections';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import ReactMarkdown from 'react-markdown';
-import {
-  ArrowLeft,
-  Calendar,
-  Clock,
-  AlertTriangle,
-  Cpu,
-  BookOpen,
-  Link2,
-  FileText,
-  X,
-} from 'lucide-react';
-import type { ApiError } from '@/types/dashboard';
+import { useReportDetail } from '@/hooks/useDashboard';
+import { useScrollToHash } from '@/hooks/useScrollToHash';
+import { useGraphNetwork } from '@/hooks/useStories';
+import { cleanTitle, developmentName, readBriefing, shorten, splitFirstSentence, type Briefing } from '@/lib/briefing';
+import { REPORT_TYPE_LABEL } from '@/lib/reports';
+import { formatDay } from '@/lib/storylines';
+import type { ApiError, ReportDetail } from '@/types/dashboard';
 
-// ── Constants ──────────────────────────────────────────────────────────
-
-const statusColors: Record<string, string> = {
-  draft: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/30',
-  reviewed: 'bg-blue-500/20 text-blue-400 border-blue-500/30',
-  approved: 'bg-green-500/20 text-green-400 border-green-500/30',
-};
-
-const typeColors: Record<string, string> = {
-  daily: 'bg-[#FF6B35]/20 text-[#FF6B35] border-[#FF6B35]/30',
-  weekly: 'bg-[#00A8E8]/20 text-[#00A8E8] border-[#00A8E8]/30',
-};
-
-function formatDate(dateString: string | null): string {
-  if (!dateString) return '-';
-  return new Date(dateString).toLocaleDateString('en-US', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  });
+interface IndexGroup {
+  title: string;
+  entries: Array<{ id: string; label: string }>;
 }
 
-// ── Skeleton ───────────────────────────────────────────────────────────
-
-function ReportDetailSkeleton() {
-  return (
-    <div className="space-y-6">
-      {/* Macro skeleton */}
-      <Skeleton className="h-20 w-full bg-white/5 rounded-xl" />
-      {/* 3-col skeleton */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="hidden lg:block lg:col-span-2 space-y-2">
-          {[80, 60, 70, 55].map((w, i) => (
-            <Skeleton key={i} className="h-4 bg-white/5" style={{ width: `${w}%` }} />
-          ))}
-        </div>
-        <div className="lg:col-span-7 space-y-4">
-          <Skeleton className="h-8 w-64 bg-white/5" />
-          {[95, 88, 100, 76, 92, 85, 100, 70].map((w, i) => (
-            <Skeleton key={i} className="h-4 bg-white/5" style={{ width: `${w}%` }} />
-          ))}
-        </div>
-        <div className="hidden lg:block lg:col-span-3 space-y-3">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-12 bg-white/5" />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── Mobile Tabs ────────────────────────────────────────────────────────
-
-type MobileTab = 'report' | 'sources';
-
-// ── Page ───────────────────────────────────────────────────────────────
-
-export default function ReportDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
-  const reportId = parseInt(id, 10);
-  const { report, isLoading, error } = useReportDetail(
-    isNaN(reportId) ? null : reportId
-  );
-
-  const [mobileTab, setMobileTab] = useState<MobileTab>('report');
-  const [activeSection, setActiveSection] = useState('');
-  const [openSections, setOpenSections] = useState<Set<string>>(new Set());
-  const [highlightedSource, setHighlightedSource] = useState<number | null>(null);
-  const [compareId, setCompareId] = useState<number | null>(null);
-
-  // Fetch reports for dropdown (show recent reports, max 50)
-  const { reports: availableReports } = useReports(1, 50);
-
-  // Fetch comparison report detail
-  const { report: compareReport } = useReportDetail(compareId);
-
-  // Fetch comparison delta analysis
-  const { comparison, isLoading: compareLoading } = useReportCompare(
-    report ? report.id : null,
-    compareId
-  );
-
-  // Parse the markdown
-  const fullText = report?.content.full_text;
-  const parsed = useMemo(() => (fullText ? parseReport(fullText) : null), [fullText]);
-
-  // Parse compare report markdown
-  const compareFullText = compareReport?.content.full_text;
-  const parsedCompare = useMemo(
-    () => (compareFullText ? parseReport(compareFullText) : null),
-    [compareFullText]
-  );
-
-  // Open Executive Summary by default whenever a new report is parsed.
-  // "Adjust state when a value changes" during render, not in a memo/effect:
-  // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes
-  const [prevParsed, setPrevParsed] = useState<typeof parsed>(null); // null, not `parsed`: a cached report must still open on mount
-  if (parsed !== prevParsed) {
-    setPrevParsed(parsed);
-    if (parsed && parsed.sections.length > 0) {
-      setOpenSections(new Set([parsed.sections[0].id]));
-      setActiveSection(parsed.sections[0].id);
-    }
+function indexOf(briefing: Briefing, sourceCount: number): IndexGroup[] {
+  const groups: IndexGroup[] = [];
+  for (const d of briefing.developments) {
+    if (groups.at(-1)?.title !== d.topic) groups.push({ title: d.topic, entries: [] });
+    groups.at(-1)!.entries.push({ id: d.id, label: shorten(developmentName(d), 58) });
   }
+  const rest = [
+    ...briefing.sections.map((s, i) => ({ id: `s${i}`, label: cleanTitle(s.title) })),
+    ...(briefing.tracked.length ? [{ id: 'storylines', label: 'Storylines to follow' }] : []),
+    ...(sourceCount ? [{ id: 'sources', label: `All ${sourceCount} sources` }] : []),
+    { id: 'compare', label: 'Compare' },
+  ];
+  groups.push({ title: briefing.developments.length ? 'What it could mean' : 'In this briefing', entries: rest });
+  return groups;
+}
 
-  const toggleSection = useCallback((sectionId: string) => {
-    setOpenSections((prev) => {
-      const next = new Set(prev);
-      if (next.has(sectionId)) {
-        next.delete(sectionId);
-      } else {
-        next.add(sectionId);
-      }
-      return next;
-    });
-  }, []);
+/** The entry being read: the last one whose start has passed the upper third of the window. */
+function useCurrentEntry(ids: string[]): string {
+  const [current, setCurrent] = useState(ids[0]);
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const passed = ids.filter((id) => {
+        const element = document.getElementById(id);
+        return element && element.getBoundingClientRect().top < window.innerHeight * 0.35;
+      });
+      setCurrent(passed.at(-1) ?? ids[0]);
+    };
+    const onScroll = () => {
+      frame ||= requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, [ids]);
+  return current;
+}
 
-  const navigateTo = useCallback((id: string) => {
-    setActiveSection(id);
-    // Open the section if closed
-    setOpenSections((prev) => {
-      const next = new Set(prev);
-      next.add(id);
-      return next;
-    });
-    // Scroll to element
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, []);
+function BriefingIndex({ groups }: { groups: IndexGroup[] }) {
+  const ids = useMemo(() => groups.flatMap((g) => g.entries.map((e) => e.id)), [groups]);
+  const current = useCurrentEntry(ids);
+  return (
+    <nav
+      aria-label="In this briefing"
+      className="sticky top-[calc(var(--bar-h)+1.5rem)] hidden max-h-[calc(100dvh-var(--bar-h)-3rem)] self-start overflow-y-auto pb-4 text-sm lg:block"
+    >
+      {groups.map((group) => (
+        <div key={group.title} className="[&:not(:first-child)]:mt-4">
+          <p className="mb-1 text-[0.9375rem] font-bold text-ink">{group.title}</p>
+          <ul>
+            {group.entries.map(({ id, label }) => (
+              <li key={id}>
+                <a
+                  href={`#${id}`}
+                  aria-current={current === id ? 'location' : undefined}
+                  className={`relative block rounded-md py-1.5 pl-4 pr-2 leading-snug transition-colors duration-instant hover:bg-panel-raised hover:text-ink ${
+                    current === id
+                      ? 'font-medium text-ink before:absolute before:left-0.5 before:top-[0.8rem] before:h-[7px] before:w-[7px] before:rounded-full before:bg-dot'
+                      : 'text-fg-muted'
+                  }`}
+                >
+                  {label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
+}
 
+function BriefingView({ report }: { report: ReportDetail }) {
+  const briefing = useMemo(() => readBriefing(report), [report]);
+  const groups = useMemo(() => indexOf(briefing, report.sources.length), [briefing, report]);
+  const { graph } = useGraphNetwork();
+  const byTitle = useMemo(() => new Map(graph?.nodes.map((n) => [n.title.toLowerCase(), n])), [graph]);
+  const storylineByTitle = useCallback((title: string) => byTitle.get(title.toLowerCase()), [byTitle]);
+
+  useScrollToHash(true);
+
+  const type = REPORT_TYPE_LABEL[report.report_type];
+  const neighbours = useNeighbours(report);
+  const [opening, rest] = splitFirstSentence(briefing.summary);
+  const hasNews = briefing.developments.length > 0;
+  return (
+    <>
+      <div aria-hidden className="read-progress" />
+      <MarketStrip macro={briefing.macro} />
+      <div className="rings">
+        <main className="mx-auto max-w-[78rem] px-4 pb-16 pt-6 md:px-8">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+            <nav aria-label="Where you are" className="flex gap-2.5 text-[0.9375rem] text-fg-muted">
+              <Link href="/dashboard" className="font-medium text-primary underline-offset-4 hover:underline">
+                Today
+              </Link>
+              <span aria-hidden>/</span>
+              <Link href="/dashboard#briefings" className="font-medium text-primary underline-offset-4 hover:underline">
+                Briefings
+              </Link>
+              <span aria-hidden>/</span>
+              <span aria-current="page">{type}</span>
+            </nav>
+            <DayStepper {...neighbours} />
+          </div>
+          <header
+            className={`rise grid items-start gap-x-14 gap-y-5 border-b border-line pb-10 pt-6 ${
+              briefing.summary ? 'lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]' : ''
+            }`}
+          >
+            <div>
+              <p className="text-fg-muted">
+                <time dateTime={report.report_date}>{formatDay(report.report_date, 'long')}</time>
+                {report.sources.length > 0 && `, from ${report.sources.length} sources`}
+              </p>
+              <h1 className="page-title mt-2">{report.content.title || `${type} briefing`}</h1>
+            </div>
+            {briefing.summary && (
+              <div>
+                <p className="lead">{opening}</p>
+                {rest && <p className="mt-3 leading-[1.65]">{rest}</p>}
+              </div>
+            )}
+          </header>
+
+          <div className="mt-8 grid gap-x-12 lg:grid-cols-[13rem_minmax(0,1fr)]">
+            <BriefingIndex groups={groups} />
+            <div>
+              {hasNews && <h2 className="part mb-6">What happened</h2>}
+              {briefing.developments.map((d) => (
+                <DevelopmentArticle key={d.id} development={d} sources={report.sources} storylineByTitle={storylineByTitle} />
+              ))}
+              {hasNews && <h2 className="part mt-14">What it could mean</h2>}
+              {briefing.sections.map((section, i) => (
+                <TextSection key={i} id={`s${i}`} section={section} sources={report.sources} />
+              ))}
+              {/\bP30\b/.test(report.content.full_text) && (
+                <p className="context mt-6 max-w-[68ch] text-[0.9375rem]">
+                  <strong className="font-semibold text-ink">What P30 means.</strong> Where today&apos;s value sits within its last 30
+                  days: 0 is the lowest, 100 the highest.
+                </p>
+              )}
+              {briefing.tracked.length > 0 && (
+                <TrackedStorylines id="storylines" tracked={briefing.tracked} storylineByTitle={storylineByTitle} />
+              )}
+              <AllSources id="sources" sources={report.sources} />
+              <CompareBriefing id="compare" report={report} />
+              <KeepReading {...neighbours} />
+              <p className="mt-9 text-sm text-fg-muted">Written automatically from the sources listed above. Check them before you rely on a figure.</p>
+            </div>
+          </div>
+        </main>
+      </div>
+    </>
+  );
+}
+
+export default function ReportPage({ params }: { params: Promise<{ id: string }> }) {
+  const id = Number(use(params).id);
+  const { report, error } = useReportDetail(Number.isInteger(id) ? id : null);
   const apiError = error as ApiError | undefined;
 
   return (
     <AppShell>
-      <main className={`${editorialSerif.variable} min-h-screen bg-[#0A1628] px-4 pb-12 pt-8 md:px-6`}>
-        <div className="max-w-[1400px] mx-auto">
-          {/* Back button */}
-          <Button
-            variant="ghost"
-            size="sm"
-            asChild
-            className="text-gray-400 hover:text-white mb-4 -ml-2"
-          >
-            <Link href="/dashboard">
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Dashboard
-            </Link>
-          </Button>
-
-          {/* Loading */}
-          {isLoading && <ReportDetailSkeleton />}
-
-          {/* Error */}
-          {apiError && (
-            <div className="flex flex-col items-center justify-center py-16 text-gray-400">
-              <AlertTriangle className="w-12 h-12 mb-4 text-[#FF6B35]/60" />
-              <p className="text-lg font-medium text-white mb-2">
-                Unable to load report
-              </p>
-              <p className="text-sm">
-                {apiError.status === 404
-                  ? 'Report not found.'
-                  : 'Server connection error.'}
-              </p>
-              <Button
-                variant="outline"
-                size="sm"
-                asChild
-                className="mt-4 border-white/10 text-gray-400 hover:text-white"
-              >
-                <Link href="/dashboard">Back to Dashboard</Link>
-              </Button>
-            </div>
-          )}
-
-          {/* Report content */}
-          {report && parsed && (
-            <>
-              {/* ── Header ────────────────────────────────────────── */}
-              <header className="mb-4 space-y-3">
-                <div className="flex items-center gap-3 flex-wrap">
-                  <Badge
-                    variant="outline"
-                    className={`capitalize ${statusColors[report.status] || ''}`}
-                  >
-                    {report.status}
-                  </Badge>
-                  <Badge
-                    variant="outline"
-                    className={`capitalize ${typeColors[report.report_type] || ''}`}
-                  >
-                    {report.report_type}
-                  </Badge>
-                  {report.model_used && (
-                    <Badge
-                      variant="outline"
-                      className="bg-white/5 text-gray-400 border-white/10"
-                    >
-                      <Cpu className="w-3 h-3 mr-1" />
-                      {report.model_used}
-                    </Badge>
-                  )}
-
-                  {/* Compare with dropdown */}
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={compareId?.toString() ?? ''}
-                      onChange={(e) => setCompareId(e.target.value ? Number(e.target.value) : null)}
-                      className="bg-black/60 border border-white/10 rounded text-xs text-gray-300 px-2 py-2 min-h-[36px] hover:border-white/20 active:border-white/20 transition-colors"
-                      aria-label="Compare with another report"
-                    >
-                      <option value="">Compare with...</option>
-                      {availableReports
-                        ?.filter((r) => r.id !== report.id && r.report_type === report.report_type)
-                        .map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {formatDate(r.report_date)} — {r.title || `Report ${r.id}`}
-                          </option>
-                        ))}
-                    </select>
-                    {compareId && (
-                      <button
-                        type="button"
-                        onClick={() => setCompareId(null)}
-                        className="text-gray-500 hover:text-gray-300 active:text-gray-300 transition-colors p-2 min-h-[36px] min-w-[36px] flex items-center justify-center"
-                        title="Close comparison"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  <span className="flex items-center gap-2 text-sm text-gray-400 ml-auto">
-                    <Calendar className="w-4 h-4" />
-                    {formatDate(report.report_date)}
-                  </span>
-                </div>
-                <h1 className="text-2xl md:text-3xl font-bold text-white">
-                  {parsed.title || report.content.title || `Report ${formatDate(report.report_date)}`}
-                </h1>
-              </header>
-
-              {/* ── Macro Dashboard Tickers ───────────────────────── */}
-              {parsed.macro && <MarketTickers macro={parsed.macro} />}
-
-              {/* ── Comparison Delta Banner ────────────────────────── */}
-              {compareId && (
-                <div className="mb-6 rounded-lg border border-blue-900/50 bg-blue-950/20 p-4">
-                  <ComparisonDelta delta={comparison?.delta ?? null} isLoading={compareLoading} />
-                </div>
-              )}
-
-              {/* ── Mobile tab switcher ───────────────────────────── */}
-              <div className="flex gap-2 mb-4 lg:hidden">
-                <Button
-                  variant={mobileTab === 'report' ? 'default' : 'outline'}
-                  size="sm"
-                  onClick={() => setMobileTab('report')}
-                  className={mobileTab === 'report' ? '' : 'border-white/10 text-gray-400'}
-                >
-                  <BookOpen className="w-4 h-4 mr-2" />
-                  Report
-                </Button>
-                <Button
-                  variant={mobileTab === 'sources' ? 'default' : 'outline'}
-                  size="sm"
-                  onClick={() => setMobileTab('sources')}
-                  className={mobileTab === 'sources' ? '' : 'border-white/10 text-gray-400'}
-                >
-                  <Link2 className="w-4 h-4 mr-2" />
-                  Sources ({report.sources.length})
-                </Button>
-              </div>
-
-              {/* ── Layout: Single or Comparison ──────────────────── */}
-              {compareId && parsedCompare ? (
-                // COMPARISON LAYOUT: 2-column side-by-side
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* LEFT: Report A */}
-                  <div className="space-y-3 overflow-y-auto h-[calc(100vh-200px)]">
-                    <div className="sticky top-0 bg-[#0A1628] z-10 pb-2">
-                      <h3 className="text-lg font-semibold text-white">
-                        {parsed.title || report.content.title || formatDate(report.report_date)}
-                      </h3>
-                      <p className="text-xs text-gray-400">{formatDate(report.report_date)}</p>
-                    </div>
-
-                    {parsed.toc.length > 0 && (
-                      <div className="mb-3">
-                        <TableOfContents
-                          entries={parsed.toc}
-                          activeId={activeSection}
-                          onNavigate={navigateTo}
-                        />
-                      </div>
-                    )}
-
-                    {parsed.sections.length > 0 ? (
-                      parsed.sections.map((section) => (
-                        <AccordionSection
-                          key={section.id}
-                          section={section}
-                          isOpen={openSections.has(section.id)}
-                          onToggle={() => toggleSection(section.id)}
-                          onHoverArticle={setHighlightedSource}
-                        />
-                      ))
-                    ) : (
-                      <div className="prose prose-invert prose-sm max-w-none text-gray-300">
-                        <ReactMarkdown>{report.content.full_text}</ReactMarkdown>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* RIGHT: Report B (Compare) */}
-                  <div className="space-y-3 overflow-y-auto h-[calc(100vh-200px)]">
-                    <div className="sticky top-0 bg-[#0A1628] z-10 pb-2">
-                      <h3 className="text-lg font-semibold text-white">
-                        {parsedCompare?.title || compareReport?.content?.title || (compareReport && formatDate(compareReport.report_date)) || 'Report'}
-                      </h3>
-                      <p className="text-xs text-gray-400">{compareReport && formatDate(compareReport.report_date)}</p>
-                    </div>
-
-                    {parsedCompare?.toc && parsedCompare.toc.length > 0 && (
-                      <div className="mb-3">
-                        <TableOfContents
-                          entries={parsedCompare.toc}
-                          activeId={activeSection}
-                          onNavigate={navigateTo}
-                        />
-                      </div>
-                    )}
-
-                    {parsedCompare?.sections && parsedCompare.sections.length > 0 ? (
-                      parsedCompare.sections.map((section) => (
-                        <AccordionSection
-                          key={section.id}
-                          section={section}
-                          isOpen={openSections.has(section.id)}
-                          onToggle={() => toggleSection(section.id)}
-                          onHoverArticle={setHighlightedSource}
-                        />
-                      ))
-                    ) : (
-                      <div className="prose prose-invert prose-sm max-w-none text-gray-300">
-                        <ReactMarkdown>{compareReport?.content?.full_text || ''}</ReactMarkdown>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                // STANDARD 3-COLUMN LAYOUT
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                  {/* LEFT: Table of Contents (desktop only) */}
-                  <div className={`hidden lg:block lg:col-span-2 ${mobileTab !== 'report' ? 'lg:block' : ''}`}>
-                    {parsed.toc.length > 0 && (
-                      <TableOfContents
-                        entries={parsed.toc}
-                        activeId={activeSection}
-                        onNavigate={navigateTo}
-                      />
-                    )}
-                  </div>
-
-                  {/* CENTER: Accordion Sections */}
-                  <div
-                    className={`lg:col-span-7 space-y-3 ${mobileTab !== 'report' ? 'hidden lg:block' : ''}`}
-                  >
-                  {/* Mobile horizontal TOC */}
-                  {parsed.toc.length > 0 && (
-                    <div className="flex gap-2 overflow-x-auto pb-2 lg:hidden scrollbar-thin scrollbar-thumb-white/10">
-                      {parsed.toc.map((entry) => (
-                        <button
-                          key={entry.id}
-                          onClick={() => navigateTo(entry.id)}
-                          className={`whitespace-nowrap text-xs px-3 py-1.5 rounded-full border transition-colors ${
-                            activeSection === entry.id
-                              ? 'border-[#00A8E8]/50 bg-[#00A8E8]/10 text-[#00A8E8]'
-                              : 'border-white/10 text-gray-500 hover:text-gray-300'
-                          }`}
-                        >
-                          {entry.title}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {parsed.sections.length > 0 ? (
-                    parsed.sections.map((section) => (
-                      <AccordionSection
-                        key={section.id}
-                        section={section}
-                        isOpen={openSections.has(section.id)}
-                        onToggle={() => toggleSection(section.id)}
-                        onHoverArticle={setHighlightedSource}
-                      />
-                    ))
-                  ) : (
-                    <div className="prose prose-invert max-w-[68ch] font-serif text-[1.0625rem] leading-[1.7]
-                      prose-p:font-serif prose-li:font-serif
-                      prose-headings:text-white prose-headings:font-semibold
-                      prose-p:text-gray-300 prose-p:leading-relaxed
-                      prose-strong:text-white
-                      prose-ul:text-gray-300 prose-ol:text-gray-300 prose-li:text-gray-300
-                      prose-a:text-[#00A8E8] prose-a:no-underline hover:prose-a:underline
-                      prose-blockquote:border-[#FF6B35]/50 prose-blockquote:text-gray-400
-                      prose-code:text-[#00A8E8] prose-code:bg-[#00A8E8]/10 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded
-                    ">
-                      <ReactMarkdown>{parsed.bodyMarkdown || report.content.full_text}</ReactMarkdown>
-                    </div>
-                  )}
-
-                  {/* Metadata footer */}
-                  <footer className="flex items-center gap-6 text-xs text-gray-500 mt-4 px-2">
-                    <span>ID: {report.id}</span>
-                    {report.metadata.token_count != null && (
-                      <span>{report.metadata.token_count.toLocaleString()} tokens</span>
-                    )}
-                    {report.metadata.processing_time_ms != null && (
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {(report.metadata.processing_time_ms / 1000).toFixed(1)}s
-                      </span>
-                    )}
-                  </footer>
-                </div>
-
-                {/* RIGHT: Sources sidebar */}
-                <div
-                  className={`lg:col-span-3 ${mobileTab !== 'sources' ? 'hidden lg:block' : ''}`}
-                >
-                  {report.sources.length > 0 ? (
-                    <SourcesSidebar
-                      sources={report.sources}
-                      highlightedIdx={highlightedSource}
-                    />
-                  ) : (
-                    <div className="rounded-xl border border-white/5 bg-white/[0.02] p-8 text-center">
-                      <FileText className="w-10 h-10 text-gray-600 mx-auto mb-3" />
-                      <p className="text-sm text-gray-500">
-                        No sources available
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Feedback (below sources) */}
-                  {report.feedback.length > 0 && (
-                    <div className="rounded-xl border border-white/5 bg-white/[0.02] p-4 mt-4">
-                      <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-3">
-                        Feedback
-                      </h3>
-                      <div className="space-y-2">
-                        {report.feedback.map((fb, i) => (
-                          <div
-                            key={i}
-                            className="p-2.5 rounded-lg bg-white/[0.02] border border-white/5"
-                          >
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="text-xs text-gray-400 capitalize">{fb.section}</span>
-                              {fb.rating && (
-                                <span className="text-yellow-400 text-xs">
-                                  {'★'.repeat(fb.rating)}{'☆'.repeat(5 - fb.rating)}
-                                </span>
-                              )}
-                            </div>
-                            {fb.comment && (
-                              <p className="text-xs text-gray-300">{fb.comment}</p>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-              )}
-            </>
-          )}
-        </div>
-      </main>
+      {report ? (
+        <BriefingView key={report.id} report={report} />
+      ) : apiError || !Number.isInteger(id) ? (
+        <main>
+          <ErrorState
+            type={apiError?.isOffline ? 'offline' : 'server'}
+            message={!apiError || apiError.status === 404 ? 'This briefing does not exist.' : undefined}
+          />
+        </main>
+      ) : (
+        <main role="status" aria-label="Loading the briefing" className="mx-auto max-w-[78rem] space-y-6 px-4 py-12 md:px-8">
+          <Skeleton className="h-5 w-56" />
+          <Skeleton className="h-24 max-w-2xl" />
+          <Skeleton className="h-96" />
+        </main>
+      )}
     </AppShell>
   );
 }

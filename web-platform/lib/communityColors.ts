@@ -1,8 +1,8 @@
 /**
  * Shared community color palette.
  *
- * Used by both StorylineGraph (/stories) and TacticalMap (/map) so that
- * community colors are visually consistent across views.
+ * Used by the landing page and TacticalMap (/map), so that community colors are consistent
+ * between them. The storylines map (/stories) uses position instead of colour.
  *
  * Every view assigns colours with `buildCommunityColorMap`. Theme ids are persistent
  * and grow over time (1, 2, 7, … 29), so a plain `id % 15` would give two themes the
@@ -10,8 +10,8 @@
  *
  * Mirrored 1:1 as CSS custom properties `--data-1`..`--data-15` (+ `--data-other`,
  * `--data-singleton`) in app/globals.css, so the landing page's live-graph scene
- * (canvas, no sigma) reads the same colors as /stories. Keep both in sync manually —
- * sigma/mapbox/canvas consumers need literal JS color strings, not CSS var() refs.
+ * (canvas) reads the same colors. Keep both in sync manually —
+ * mapbox/canvas consumers need literal JS color strings, not CSS var() refs.
  */
 
 export const COMMUNITY_PALETTE: readonly string[] = [

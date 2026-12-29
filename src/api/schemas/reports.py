@@ -15,6 +15,8 @@ class ReportSource(BaseModel):
     link: str
     relevance_score: Optional[float] = None
     bullet_points: list[str] = Field(default_factory=list, description="AI-generated bullet point summary")
+    source_name: Optional[str] = Field(None, description="Outlet, null when the article left the archive")
+    published_at: Optional[datetime] = None
 
 
 class ReportFeedback(BaseModel):
@@ -36,7 +38,6 @@ class ReportListItem(BaseModel):
     article_count: int = 0
     generated_at: Optional[datetime] = None
     reviewed_at: Optional[datetime] = None
-    reviewer: Optional[str] = None
 
 
 class ReportSection(BaseModel):

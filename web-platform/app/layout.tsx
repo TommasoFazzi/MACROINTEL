@@ -75,13 +75,17 @@ export default async function RootLayout({
   const nonce = (await headers()).get('x-nonce') ?? undefined;
 
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="manifest" href="/manifest.json" />
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
+        {/* Before first paint, so a saved colour choice never flashes (see shell/LookToggle). */}
+        <Script id="look" strategy="beforeInteractive" nonce={nonce}>
+          {`try{var l=localStorage.getItem('look');if(l)document.documentElement.dataset.look=l}catch(e){}`}
+        </Script>
         <Script id="consent-default" strategy="beforeInteractive" nonce={nonce}>
           {`
             window.dataLayer = window.dataLayer || [];
