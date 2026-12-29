@@ -9,12 +9,13 @@ Large Language Model integration layer for intelligence report generation, RAG-b
 
 | Tier | Model | Provider | Call Sites |
 |------|-------|----------|-----------|
-| T1 | Gemini 3.1 Pro (`gemini-3.1-pro-preview`) | google-generativeai | macro_analysis, strategic_report, report_compare |
+| T1 | Gemini 3.1 Pro (`gemini-3.1-pro-preview`) | google-generativeai | macro_analysis, strategic_report, weekly and recap reports, report_compare |
 | T2 | Claude Sonnet 4.6 | anthropic | Oracle agentic loop + synthesis |
 | T3 | DeepSeek V3.2 | openai-compatible | structured_analysis, macro_signals, article_signals, citation_verifier |
 | T4a | Gemini 2.5 Flash-Lite | google-generativeai | query_analyzer, geocode_geonames (entity disambiguation) |
 | T4b | Mistral Codestral 2 | openai-compatible | sql_generation (query_router) |
 | T5 | Gemini 2.5 Flash-Lite | google-generativeai | relevance_filter, bullet_generator, report_title, communities |
+| T6 | gpt-6-luna (`request_params`: low reasoning, `flex` tier) | openai | `src/nlp/affair_cards.py`. A tier with `request_params` sends `max_completion_tokens` and no sampling params (OpenAI reasoning models reject them). When `flex` has no capacity (429) the call is repeated on the standard tier, at double the price |
 
 `LLMFactory.get(tier, timeout=None)` — optional `timeout` overrides the tier's configured value for callers with long outputs (the citation verifier uses T3 with 180s; the T3 default is 45s). `BaseLLMClient.model_name` returns the provider model id (used for `generation_context.writer_model`).
 
@@ -46,7 +47,7 @@ Intelligence synthesis layer that consumes context from the vector database and 
   - **Narrative context** (`_get_narrative_context()`): Fetches top 10 storylines by momentum, their graph edges, and recent linked articles
   - **XML formatting** (`_format_narrative_xml()`): Formats storyline data as structured XML for the LLM prompt
   - Report structure includes 5 sections: Executive Summary, Key Developments, Trend Analysis, Investment Implications, **Strategic Storyline Tracker**
-  - Cross-encoder reranking (`ms-marco-MiniLM-L-6-v2`) for precision
+  - Cross-encoder reranking (multilingual, `RERANKER_MODEL` in `rag_tool.py`) for precision
   - Trade signal extraction with ticker whitelist
   - Macro-first pipeline (`--macro-first` flag)
     - **Degraded reasons** (report-faithfulness-guardrails): `run_macro_first_pipeline()` returns `degraded_reasons: list[str]` — `condensation_failed`, `signals_extraction_failed`, `signals_zero`, `verifier_failed`. The report is still saved with `success=True`; `scripts/generate_report.py` turns a non-empty list into exit 3. Before this, a T3 401 produced 0 signals for three months on a green run.

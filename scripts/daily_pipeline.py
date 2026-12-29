@@ -212,6 +212,14 @@ DEFAULT_STEPS = [
         timeout_seconds=600,  # 10 min — no macro-first LLM analysis
         continue_on_failure=True  # Romania report non blocca la pipeline globale
     ),
+    PipelineStep(
+        name="storyline_shadow",
+        # After the report on purpose: nothing reads its tables yet, it must delay nothing.
+        command="python scripts/storyline_shadow.py",
+        description="Affair cards + new storyline formation, shadow tables only",
+        timeout_seconds=1200,  # 20 min: 10,608 cards took 395s with 96 workers, here ~250 with 16
+        continue_on_failure=True
+    ),
 ]
 if not is_vertical_enabled("romania"):
     DEFAULT_STEPS = [s for s in DEFAULT_STEPS if s.name != "generate_romania_report"]
@@ -854,6 +862,7 @@ Steps (see DEFAULT_STEPS — market data is NOT here, it runs in the evening wor
      8. refresh_map_data       - Refresh map + intelligence scores
      9. generate_report        - Generate daily report
     10. generate_romania_report- Romania daily report (only if enabled in config/verticals.yaml)
+    11. storyline_shadow       - Affair cards + new storyline formation (shadow tables)
     Conditional: weekly_report (Sundays), monthly_recap (after 4 weekly reports)
         """
     )

@@ -63,9 +63,7 @@ RAG + LLM Report Generation (2-call architecture, 5-tier LLM routing)
     ├──▶ Trade Signals (Macro-first pipeline, T3 DeepSeek extraction)
     │        → Intelligence Scoring (0-100): LLM confidence - SMA200 penalty + PE score
     │
-    ├──▶ Romania Vertical (dedicated relevance scoring + RO macro indicators)
-    │
-    └──▶ HITL Review (Streamlit dashboard)
+    └──▶ Romania Vertical (dedicated relevance scoring + RO macro indicators)
              │
              ▼
          FastAPI backend (X-API-Key auth, slowapi rate limiting)
@@ -118,7 +116,7 @@ INTELLIGENCE_ITA/
 │   ├── storage/
 │   │   └── database.py                   # DatabaseManager (~2700 lines), pgvector ops
 │   ├── llm/
-│   │   ├── llm_factory.py                # 5-tier multi-provider factory (Gemini/Claude/DeepSeek/Mistral)
+│   │   ├── llm_factory.py                # 6-tier multi-provider factory (Gemini/Claude/DeepSeek/Mistral/OpenAI)
 │   │   ├── report_generator.py           # RAG pipeline + macro 2-call architecture (~4200 lines)
 │   │   ├── oracle_orchestrator.py        # Oracle 2.0 agentic coordinator (Claude Sonnet 4.6)
 │   │   ├── storyline_scoring.py          # Romania vertical 5-component relevance scoring
@@ -158,8 +156,6 @@ INTELLIGENCE_ITA/
 │   │   ├── market_data.py                # Yahoo Finance (yfinance, OHLCV, SMA200)
 │   │   └── openbb_service.py             # 34 macro indicators: FRED, yfinance, CME futures,
 │   │                                     #   BNR/cursbnr scrape, Trading Economics
-│   ├── hitl/
-│   │   └── streamlit_utils.py            # Streamlit HITL shared utilities
 │   └── utils/                            # Logging, ingestion stats, NER-aware stopwords
 ├── scripts/
 │   ├── daily_pipeline.py                 # Orchestrator: 10 core steps + weekly/monthly conditional
@@ -184,9 +180,6 @@ INTELLIGENCE_ITA/
 │   ├── components/                       # IntelligenceMap, storylines, report, oracle, shell, landing
 │   ├── hooks/                            # SWR hooks: useDashboard, useStories, useOracleChat, useMapData
 │   └── middleware.ts                     # No-op passthrough (all routes public)
-├── pages/                                # Streamlit HITL pages (briefing, scores, oracle admin,
-│                                         #   clustering shadow comparison)
-├── Home.py                               # Streamlit HITL entry point
 ├── Dockerfile / docker-compose.yml       # postgres, backend, frontend, nginx (+ photon profile)
 ├── requirements.txt
 └── .env.example
@@ -212,6 +205,7 @@ INTELLIGENCE_ITA/
 | `ANTHROPIC_API_KEY` | Yes | Claude Sonnet 4.6 (T2 — Oracle agentic loop) |
 | `DEEPSEEK_API_KEY` | Yes | DeepSeek V3.2 (T3 — structured signal extraction) |
 | `MISTRAL_API_KEY` | Yes | Mistral Codestral (T4b — SQL generation) |
+| `OPENAI_API_KEY` | Pipeline only | gpt-6-luna (T6 — affair cards for the shadow storylines) |
 | `INTELLIGENCE_API_KEY` | Yes (prod) | REST API shared secret |
 | `FRED_API_KEY` | Optional | Federal Reserve Economic Data (macro indicators) |
 | `ENVIRONMENT` | Optional | Set to `production` to enforce strict auth |
@@ -246,9 +240,6 @@ python scripts/check_setup.py
 
 # Start FastAPI backend
 uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000
-
-# Start HITL review dashboard
-streamlit run Home.py
 ```
 
 ### Frontend
@@ -303,8 +294,9 @@ Ten core steps + two conditional:
 | 8 | `refresh_map_data` | Map cache invalidation + intelligence scores | Continue |
 | 9 | `generate_report` | Macro 2-call analysis + RAG + strategic report | Fail fast |
 | 10 | `generate_romania_report` | Romania vertical daily briefing (disabled, see Romania Vertical) | Continue |
-| 11* | `weekly_report` | Weekly meta-analysis | Sundays only |
-| 12* | `monthly_recap` | Monthly recap | After 4 weekly reports |
+| 11 | `storyline_shadow` | Affair cards (T6) + new storyline formation, shadow tables only | Continue |
+| 12* | `weekly_report` | Weekly meta-analysis | Sundays only |
+| 13* | `monthly_recap` | Monthly recap | After 4 weekly reports |
 
 Market data is fetched separately by `evening_market_fetch.yml` (21:30 UTC, post-NYSE close); morning reports read the previous session's close.
 
@@ -333,12 +325,13 @@ Every LLM call is routed through `LLMFactory.get(tier)` (`src/llm/llm_factory.py
 
 | Tier | Model | Provider | Used for |
 |------|-------|----------|----------|
-| T1 | Gemini 3.1 Pro | Google | Macro analysis, strategic reports, report compare |
+| T1 | Gemini 3.1 Pro | Google | Macro analysis, strategic reports, weekly and recap reports, report compare |
 | T2 | Claude Sonnet 4.6 | Anthropic | Oracle 2.0 agentic loop + synthesis |
 | T3 | DeepSeek V3.2 | OpenAI-compatible | Structured signal extraction (macro + article signals) |
 | T4a | Gemini 2.5 Flash-Lite | Google | Query analysis, geocoding disambiguation |
 | T4b | Mistral Codestral | OpenAI-compatible | SQL generation |
 | T5 | Gemini 2.5 Flash-Lite | Google | NLP bulk: relevance filter, bullets, titles, community names |
+| T6 | GPT-6 Luna (flex) | OpenAI | Affair cards: which ongoing affair an article belongs to |
 
 Design details: all API keys `.strip()`-ped on read (CI secrets carry trailing newlines), per-tier timeouts (T5=15s … T1=120s) to prevent REST transport hangs, and a Pydantic retry shim for T3 (DeepSeek has no native `response_schema` enforcement — schema is injected as a prompt example and validated with a single retry).
 
@@ -389,7 +382,7 @@ The community-detection layer moved from graph-based (Louvain) to embedding-base
 - **4-way shadow comparison** (`compute_communities.py`): while Louvain was live, every run computed Louvain and Leiden-CPM partitions on both the full graph and a disparity-filter backbone (Serrano–Boguñá–Vespignani 2009), persisting all four as observation metrics (`narrative_run_metrics.shadow_partitions`) while only Louvain-full stays live. Includes an adaptive per-run γ-sweep for Leiden with a quality gate and a 3-level fallback.
 - **Validated successor** (`scripts/theme_clustering.py`): k-means directly on storyline embeddings (384-dim) — production diagnostic showed silhouette **+0.171 vs −0.024 for live Louvain (Δ+0.195)**. Two-tier stability design: daily nearest-centroid assignment against a persistent centroid registry (`narrative_themes`), periodic warm-start re-fits with **Hungarian matching** for cross-run centroid lineage (merge/split tracking, dormant/re-emerging lifecycle). Re-fits run weekly at a fixed k, chosen on labelled data.
 - **HDBSCAN as permanent challenger**: runs at every re-fit, writes only to a shadow column, never promotable (no warm-start support — it cannot satisfy the stability requirement).
-- **Shadow rollout**: k-means ran daily on shadow columns and was promoted to the live `community_id` after four consecutive weekly re-fits (November 2026) in which all 12 themes kept their identity. A dedicated Streamlit page (`pages/5_Clustering_Shadow_Comparison.py`) visualizes the shadow metrics.
+- **Shadow rollout**: k-means ran daily on shadow columns and was promoted to the live `community_id` after four consecutive weekly re-fits (November 2026) in which all 12 themes kept their identity.
 
 ### 3-Layer Content Filtering
 
@@ -418,7 +411,7 @@ Two-stage retrieval for ~15–20% precision improvement over vector search alone
 
 - **Multi-query expansion** — generates 2–3 query variants from the original intent
 - **Stage 1 (recall)** — HNSW approximate nearest neighbor on pgvector → top-20 chunks per query
-- **Stage 2 (precision)** — Cross-encoder reranking `ms-marco-MiniLM-L-6-v2` → top-10 chunks
+- **Stage 2 (precision)** — Cross-encoder reranking `mmarco-mMiniLMv2-L12-H384-v1` → top-10 chunks
 
 Narrative storyline context is injected as **XML** (top-10 active storylines by momentum) into the LLM prompt, enabling a dedicated **Strategic Storyline Tracker** report section.
 
@@ -561,15 +554,6 @@ Next.js 16 App Router, React 19, Tailwind CSS 4, Shadcn/ui (Radix), SWR, Framer 
 | PULSE | Animated ring on entities updated in last 48h |
 | COLOR: COMM | Community-based coloring (shared 15-color palette) |
 
-### HITL Review Dashboard
-
-Streamlit multi-page dashboard (`streamlit run Home.py` → http://localhost:8501):
-
-- **Daily Briefing**: view LLM draft, edit final version, star rating (1–5), save/approve workflow
-- **Intelligence Scores**: scored trade signals with full breakdown (SMA200, P/E, valuation)
-- **Oracle Admin**: Oracle 2.0 monitoring — active sessions, tool usage, latency percentiles
-- **Clustering Shadow Comparison**: 4-way partition metrics dashboard for the clustering migration
-
 ---
 
 ## Testing
@@ -623,7 +607,7 @@ Mock HTTP with `responses`; mock datetime with `freezegun`; async tests with `py
 | LLM (extraction) | DeepSeek V3.2 (T3), Mistral Codestral (T4b) |
 | LLM (NLP bulk) | Gemini 2.5 Flash-Lite (T4a/T5) |
 | Embeddings | `paraphrase-multilingual-MiniLM-L12-v2` (384-dim) |
-| Reranking | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
+| Reranking | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` |
 | NLP | spaCy `xx_ent_wiki_sm` (multilingual) |
 | Clustering | scikit-learn HDBSCAN + k-means (warm-start), scipy (Hungarian matching) |
 | Community detection | python-louvain + networkx (live), leidenalg + igraph (shadow) |
@@ -634,7 +618,6 @@ Mock HTTP with `responses`; mock datetime with `freezegun`; async tests with `py
 | PDF extraction | pymupdf4llm (Markdown output) |
 | Market & macro data | yfinance, OpenBB v4, FRED, Trading Economics, OpenSanctions, IMF WEO, UCDP |
 | Backend | FastAPI + uvicorn + slowapi |
-| HITL dashboard | Streamlit |
 | Frontend | Next.js 16, React 19, Tailwind CSS 4 |
 | Frontend libs | Mapbox GL, Shadcn/ui, SWR, Framer Motion |
 | Infrastructure | Docker Compose, GitHub Actions (CI/CD), nginx, Hetzner CAX31 |
@@ -676,7 +659,7 @@ Mock HTTP with `responses`; mock datetime with `freezegun`; async tests with `py
 | 2 — NLP | ✅ Complete | spaCy NER, 384-dim embeddings, LLM relevance filter (Filtro 2) |
 | 3 — Storage & RAG | ✅ Complete | pgvector HNSW, cross-encoder reranking, multi-query expansion |
 | 4 — LLM Reports | ✅ Complete | Macro-first pipeline, trade signals, Pydantic schemas |
-| 5 — HITL | ✅ Complete | Streamlit dashboard, rating/feedback loop |
+| 5 — HITL | Retired | Streamlit dashboard removed 2026-12; the rating endpoint and `report_feedback` table remain |
 | 6 — Narrative Engine | ✅ Complete | HDBSCAN, LLM evolution, TF-IDF Jaccard graph, 3-layer filtering, Louvain |
 | 7 — API + Frontend | ✅ Complete | FastAPI (auth, rate limiting) + Next.js (map, stories, oracle) |
 | 8 — Automation + Deploy | ✅ Complete | Docker Compose, nginx, GitHub Actions CI/CD, Hetzner deploy |

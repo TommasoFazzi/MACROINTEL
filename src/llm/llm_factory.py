@@ -290,7 +290,8 @@ class ClaudeClient(BaseLLMClient):
 class OpenAICompatibleClient(BaseLLMClient):
     """Wraps openai SDK with base_url override for OpenAI-compatible providers."""
 
-    def __init__(self, model: str, base_url: str, timeout: int, api_key_env: str) -> None:
+    def __init__(self, model: str, base_url: str, timeout: int, api_key_env: str,
+                 request_params: dict | None = None) -> None:
         from openai import OpenAI
         api_key = os.environ.get(api_key_env, "").strip()
         if not api_key:
@@ -298,6 +299,7 @@ class OpenAICompatibleClient(BaseLLMClient):
         self._client = OpenAI(api_key=api_key, base_url=base_url)
         self._model_name = model
         self._timeout = timeout
+        self._request_params = request_params
 
     def generate(
         self,
@@ -326,19 +328,31 @@ class OpenAICompatibleClient(BaseLLMClient):
         kwargs: dict[str, Any] = {
             "model": self._model_name,
             "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
             "timeout": self._timeout,
         }
-        if top_p is not None:
-            kwargs["top_p"] = top_p
+        if self._request_params:
+            # OpenAI reasoning models: no sampling params, and a different name for the limit
+            kwargs |= {"max_completion_tokens": max_tokens, **self._request_params}
+        else:
+            kwargs |= {"temperature": temperature, "max_tokens": max_tokens}
+            if top_p is not None:
+                kwargs["top_p"] = top_p
         if stop_sequences:
             kwargs["stop"] = stop_sequences
         if json_mode or response_schema is not None:
             kwargs["response_format"] = {"type": "json_object"}
 
-        response = self._client.chat.completions.create(**kwargs)
-        return response.choices[0].message.content
+        return self._create(kwargs).choices[0].message.content
+
+    def _create(self, kwargs: dict[str, Any]):
+        """Send the request; when OpenAI's cheap `flex` tier has no capacity, repeat it at the standard price."""
+        from openai import RateLimitError
+        try:
+            return self._client.chat.completions.create(**kwargs)
+        except RateLimitError:
+            if kwargs.get("service_tier") != "flex":
+                raise
+            return self._client.chat.completions.create(**kwargs | {"service_tier": "default"})
 
     def generate_with_schema_retry(
         self,
@@ -404,7 +418,7 @@ class OpenAICompatibleClient(BaseLLMClient):
 # Factory
 # ---------------------------------------------------------------------------
 
-_VALID_TIERS = {"t1", "t2", "t3", "t4a", "t4b", "t5"}
+_VALID_TIERS = {"t1", "t2", "t3", "t4a", "t4b", "t5", "t6"}
 
 # API key env var per provider
 _PROVIDER_KEY_ENV = {
@@ -418,6 +432,7 @@ _PROVIDER_KEY_ENV = {
 _BASE_URL_KEY_ENV = {
     "https://api.deepseek.com": "DEEPSEEK_API_KEY",
     "https://api.mistral.ai/v1": "MISTRAL_API_KEY",
+    "https://api.openai.com/v1": "OPENAI_API_KEY",
 }
 
 
@@ -439,7 +454,7 @@ class LLMFactory:
         """Return the LLM client for the given tier.
 
         Args:
-            tier: One of t1, t2, t3, t4a, t4b, t5
+            tier: One of t1, t2, t3, t4a, t4b, t5, t6
             timeout: Override the tier's configured timeout (seconds), for callers
                 with long outputs (e.g. the citation verifier's claim extraction).
 
@@ -476,6 +491,7 @@ class LLMFactory:
                 base_url=base_url,
                 timeout=timeout,
                 api_key_env=api_key_env,
+                request_params=tier_cfg.get("request_params"),
             )
 
         raise ValueError(f"Unknown provider {provider!r} for tier {tier!r}")

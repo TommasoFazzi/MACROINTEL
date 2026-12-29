@@ -24,7 +24,7 @@ from ..storage.database import DatabaseManager
 from ..nlp.processing import NLPProcessor
 from ..utils.logger import get_logger
 from .schemas import IntelligenceReportMVP, IntelligenceReport, MacroAnalysisResult, MacroDashboardItem
-from .tools.rag_tool import apply_authority_rerank
+from .tools.rag_tool import RERANKER_MODEL, apply_authority_rerank
 
 # Financial Intelligence v2 - Lazy import to avoid circular dependencies
 def get_valuation_engine():
@@ -316,7 +316,7 @@ class ReportGenerator:
         expansion_variants: int = 2,
         dedup_similarity: float = 0.98,
         enable_reranking: bool = True,
-        reranking_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2",
+        reranking_model: str = RERANKER_MODEL,
         reranking_top_k: int = 15
     ):
         """
@@ -352,7 +352,7 @@ class ReportGenerator:
         # Lazy load Cross-Encoder (only if enabled)
         if self.enable_reranking:
             from sentence_transformers import CrossEncoder
-            self.reranker = CrossEncoder(reranking_model)
+            self.reranker = CrossEncoder(reranking_model, max_length=512)
             logger.info(f"  Reranking: ENABLED (model: {reranking_model}, top_k: {reranking_top_k})")
         else:
             self.reranker = None
@@ -3461,7 +3461,6 @@ Genera ora il briefing in italiano secondo la struttura indicata. Inizia diretta
 
         if 'report_id' in report:
             logger.info(f"Database ID: {report['report_id']}")
-            logger.info(f"Review at: http://localhost:8501 (run ./scripts/run_dashboard.sh)")
 
         return report
 

@@ -90,7 +90,11 @@ flowchart TD
     scripts/generate_report.py --report-type romania-daily
     Romania relevance scoring + RO macro header + 1-hop graph expansion"]
 
-    S10 --> COND{Sunday?}
+    S11["**Step 11: Storyline Shadow** ⚠️ continue_on_failure
+    scripts/storyline_shadow.py
+    Affair cards (T6) + new formation → storyline_shadow* tables, read by nothing yet"]
+
+    S10 --> S11 --> COND{Sunday?}
     COND -- Yes --> WEEKLY["Weekly Report
     generate_weekly_report.py"]
     COND -- No --> DONE
@@ -134,7 +138,7 @@ flowchart TD
     RAG["**RAG Pipeline**
     Multi-query expansion (2-3 variants)
     Vector search HNSW (top-20 per query, chunks table)
-    Cross-encoder reranking ms-marco-MiniLM-L-6-v2 → top-10
+    Cross-encoder reranking mmarco-mMiniLMv2-L12-H384-v1 → top-10
     ~15-20% precision improvement over pure vector search"]
 
     RAG --> NAR
