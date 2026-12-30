@@ -140,6 +140,9 @@ class GeminiClient(BaseLLMClient):
             system_instruction=system_instruction,
             generation_config=generation_config,
         )
+        # a reason newer than the SDK arrives as a plain int, without a name
+        if response.candidates and getattr(response.candidates[0].finish_reason, "name", "") == "MAX_TOKENS":
+            logger.error(f"{self.model_name} stopped at max_tokens={max_tokens}: the text is cut short")
         return response.text
 
     def generate_content_raw(
