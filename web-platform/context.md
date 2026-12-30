@@ -14,7 +14,7 @@ Advanced visualization layer consuming data from `src/api/` REST endpoints. Prov
 - `app/page.tsx` - **Front page**: today's headline, the map of open storylines, new articles, sentences checked against their source, the scroll scene, long storylines, latest briefings, Oracle, sources, questions. One server call, `loadFrontPage()`; a block whose data is missing is left out, never filled with made-up content. 4 JSON-LD blocks from `lib/landing/schema.ts`.
 - `app/about/page.tsx` - **About page (`/about`)**: RSC, full metadata + JSON-LD `AboutPage`, usa `SiteHeader` e `SiteFooter` della landing. Sezioni: `AboutHero`, `MissionVision`, `WhoItsFor` (6 persona dedicate diverse dalla landing), `Coverage` (8 topic 4×2), `AboutCTA`. Reference design: `about.html` alla root del repo.
 - `app/map/page.tsx` - **DISABLED (2026-07-17)**: renders a full-page "Work in Progress" banner (MacroIntel tactical style, `robots: noindex`) instead of the map — section is stale and not maintained. `components/IntelligenceMap/` is untouched; to restore, revert this file to the previous Suspense + MapLoader version. Links to `/map` (dashboard, landing footer/CTA, StorylineDossier deep-links) intentionally left in place — they land on the banner.
-- `app/dashboard/page.tsx` - **Today**: market strip, day's briefing at a glance, map with the latest storylines marked, latest updates, latest weekly and monthly briefings, earlier briefings by month
+- `app/dashboard/page.tsx` - **Today**: market strip, sections bar that stays in view (`TodaySections`), day's briefing beside the latest weekly and monthly ones, latest storylines beside the map that marks them, earlier briefings by month
 - `app/dashboard/report/[id]/page.tsx` - **One briefing**: header, sticky index that follows the reading, developments with sources and storyline beside them, analysis sections, cited articles, the briefings behind a weekly or a recap, compare on request. `#dN` / `#sN` anchors link to a part
 - `app/access/page.tsx` - Legacy route — redirects to `/dashboard` (platform is now fully public).
 - `app/insights/page.tsx` - **Public briefings list** (SEO): from `/api/v1/insights`
@@ -63,6 +63,7 @@ Advanced visualization layer consuming data from `src/api/` REST endpoints. Prov
 
 #### Dashboard Components (`components/dashboard/`)
 - `TodayLead.tsx` - Headline, first sentence and the developments of the day
+- `TodaySections.tsx` - Links to the parts of the page, always in view
 - `ReportArchive.tsx` - Earlier briefings one month at a time: `BriefingCalendar.tsx`, titles, and `BriefingPreview.tsx` (wide screens) of the one pointed at
 - `ErrorState.tsx` - Error states (whole page or one part)
 

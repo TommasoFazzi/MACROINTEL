@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { use, useCallback, useEffect, useMemo, useState } from 'react';
+import { use, useCallback, useMemo } from 'react';
 import { ErrorState } from '@/components/dashboard';
 import { DayStepper, KeepReading, useNeighbours } from '@/components/report/BriefingNeighbours';
 import CompareBriefing from '@/components/report/CompareBriefing';
@@ -10,6 +10,7 @@ import { basisOf, BasedOn } from '@/components/report/BasedOn';
 import { CitedArticles, DevelopmentArticle, TextSection, TrackedStorylines } from '@/components/report/ReportSections';
 import { AppShell } from '@/components/shell';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useCurrentEntry } from '@/hooks/useCurrentEntry';
 import { useReportDetail } from '@/hooks/useDashboard';
 import { useScrollToHash } from '@/hooks/useScrollToHash';
 import { useGraphNetwork } from '@/hooks/useStories';
@@ -39,32 +40,6 @@ function indexOf(briefing: Briefing, citedCount: number, hasBasis: boolean): Ind
   ];
   groups.push({ title: briefing.developments.length ? 'What it could mean' : 'In this briefing', entries: rest });
   return groups;
-}
-
-/** The entry being read: the last one whose start has passed the upper third of the window. */
-function useCurrentEntry(ids: string[]): string {
-  const [current, setCurrent] = useState(ids[0]);
-  useEffect(() => {
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const passed = ids.filter((id) => {
-        const element = document.getElementById(id);
-        return element && element.getBoundingClientRect().top < window.innerHeight * 0.35;
-      });
-      setCurrent(passed.at(-1) ?? ids[0]);
-    };
-    const onScroll = () => {
-      frame ||= requestAnimationFrame(update);
-    };
-    update();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      cancelAnimationFrame(frame);
-    };
-  }, [ids]);
-  return current;
 }
 
 function BriefingIndex({ groups }: { groups: IndexGroup[] }) {

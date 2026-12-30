@@ -46,7 +46,7 @@ export default function ReportArchive({ latest, total, isPageReady }: ReportArch
   };
 
   return (
-    <section id="briefings" aria-labelledby="archive" className="min-h-[var(--app-h)] border-t border-line px-4 py-10 md:px-8">
+    <section id="briefings" aria-labelledby="archive" className="min-h-[var(--app-h)] scroll-mt-12 border-t border-line px-4 py-10 md:px-8">
       <h2 id="archive" className="part">
         Earlier briefings
       </h2>
