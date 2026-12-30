@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import HoverLink from '@/components/ui/HoverLink';
 import type { BriefingLink, FrontPage, LongStories as LongStoriesData, NewArticles as NewArticlesData } from '@/lib/landing/frontPage';
 import { FEED_COUNT, SOURCE_COUNT } from '@/lib/constants';
 import { ORACLE_EXAMPLES, QUESTIONS, SOURCES } from '@/lib/landing/content';
@@ -14,14 +14,14 @@ export function NewArticles({ news, today }: { news: NewArticlesData; today: boo
       <div className={s.wide}>
         <h2 id="new-title">New articles {today ? 'this morning' : `on ${formatDay(news.day, 'short')}`}</h2>
         {news.top.map((story) => (
-          <Link key={story.id} className={s.gain} href={storylineHref(story.id)}>
+          <HoverLink key={story.id} className={s.gain} href={storylineHref(story.id)}>
             <p className={s.number}>+{story.added}</p>
             <p className={s.data}>
               {story.isNew ? 'articles, new storyline' : `articles, ${story.articles} in ${plural(Math.max(1, story.days), 'day')}`}
               {story.theme && <><br />{story.theme}</>}
             </p>
             <h3>{story.title}</h3>
-          </Link>
+          </HoverLink>
         ))}
       </div>
     </section>
@@ -41,9 +41,9 @@ export function LongStories({ data }: { data: LongStoriesData }) {
       <ul className={s.bars}>
         {data.stories.map((story) => (
           <li key={story.id}>
-            <Link href={storylineHref(story.id)}>
+            <HoverLink href={storylineHref(story.id)}>
               {story.title} <span>{plural(story.days, 'day')}, {plural(story.articles, 'article')}</span>
-            </Link>
+            </HoverLink>
             <i style={{ marginLeft: `${story.start * 100}%`, width: `${(story.end - story.start) * 100}%` }} />
           </li>
         ))}
@@ -68,7 +68,7 @@ export function Briefings({ editions }: { editions: BriefingLink[] }) {
             <p className={s.data}>{edition.period}<br />{edition.detail}</p>
           </div>
           <p className={s.title}>{edition.title}</p>
-          <Link className={s.link} href={`/dashboard/report/${edition.id}`}>Read the {edition.kind.toLowerCase()}</Link>
+          <HoverLink className={s.link} href={`/dashboard/report/${edition.id}`}>Read the {edition.kind.toLowerCase()}</HoverLink>
         </article>
       ))}
     </section>
@@ -89,9 +89,9 @@ export function AskArchive({ archive }: { archive: FrontPage['archive'] }) {
         </div>
         <div className={s.examples}>
           {ORACLE_EXAMPLES.map((question) => (
-            <Link key={question} href={`/oracle?q=${encodeURIComponent(question)}`}>
+            <HoverLink key={question} href={`/oracle?q=${encodeURIComponent(question)}`}>
               {question}<span aria-hidden="true">›</span>
-            </Link>
+            </HoverLink>
           ))}
         </div>
       </div>

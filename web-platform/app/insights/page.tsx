@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import HoverLink from '@/components/ui/HoverLink';
 import { AppShell } from '@/components/shell';
 import Row from '@/components/ui/Row';
 import { cleanTitle } from '@/lib/briefing';
@@ -62,9 +62,9 @@ export default async function InsightsPage() {
           <h1 className="page-title">Public briefings</h1>
           <p className="lead mt-4 max-w-[54ch]">
             A selection of past briefings, free to read and share. The latest one is on the{' '}
-            <Link href="/dashboard" className="font-medium text-primary underline underline-offset-4">
+            <HoverLink href="/dashboard" className="font-medium text-primary underline underline-offset-4">
               Today
-            </Link>{' '}
+            </HoverLink>{' '}
             page.
           </p>
           {insights.length === 0 ? (

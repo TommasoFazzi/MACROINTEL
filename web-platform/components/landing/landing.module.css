@@ -5,9 +5,9 @@
   --bg: #050b17; --raise: #12305c; --rule: #1b3358; --edge: #2d5590;
   --strong: #fff; --copy: #dbe6f5; --quiet: #9db4d3;
   --act: #ff6b35; --info: #22a6ff; --on-act: #1b0a02;
-  --title: var(--plex-condensed), "Arial Narrow", sans-serif;
-  --body: var(--plex-sans), system-ui, sans-serif;
-  --data: var(--plex-mono), ui-monospace, monospace;
+  --title: 'IBM Plex Sans Condensed Extended', var(--plex-condensed), "Arial Narrow", sans-serif;
+  --body: 'IBM Plex Sans Extended', var(--plex-sans), system-ui, sans-serif;
+  --data: 'IBM Plex Mono Extended', var(--plex-mono), ui-monospace, monospace;
   color: var(--copy);
   font: 17px/1.6 var(--body);
 }
