@@ -1,4 +1,5 @@
-import type { ReportDetail, ReportSource } from '@/types/dashboard';
+import type { BaseReport, ReportDetail, ReportSource } from '@/types/dashboard';
+import { formatDay } from './storylines';
 import { leadSummary, parseReport, type MacroDashboard, type ReportSection } from './parseReport';
 
 /**
@@ -13,7 +14,7 @@ export interface Development {
   /** Older briefings have no headline per development. */
   title: string | null;
   facts: string[];
-  /** The closing sentence, where the briefing steps back from the facts. */
+  /** Where the briefing steps back from the facts: what they mean for the markets. */
   context: string | null;
   /** Positions in the report's source list, starting from 1 as in the text. */
   articles: number[];
@@ -36,6 +37,10 @@ export interface Briefing {
 
 /** "[Article 3, Article 8]", "[Article 5](https://…)", "[Storyline 1, Article 2]" … */
 const REFERENCE = /\s*\[((?:Storyline|Articles?)\s+\d+(?:\s*,\s*(?:(?:Storyline|Articles?)\s+)?\d+)*)\](?:\([^)\s]*\))?/gi;
+/** "[Briefing 2026-12-27]" in a weekly, "[Weekly 2026-12-27]" in a recap: the report a statement comes from. */
+const BASE_REFERENCE = /\s*\[(Briefing|Weekly)\s+(\d{4}-\d{2}-\d{2})\]/gi;
+/** Where a development or a tracked storyline turns from the facts to the markets. */
+const MACRO_LABEL = /\s*Macro connection:\s*/i;
 const MAX_SUMMARY = 1200;
 
 /** Expands "Article 1, 2, Storyline 3" into [kind, number] pairs. */
@@ -55,6 +60,7 @@ function references(text: string) {
 const plain = (markdown: string) =>
   markdown
     .replace(REFERENCE, '')
+    .replace(BASE_REFERENCE, '')
     // Keep `__CITE__3__` whole: it is one of Oracle's citations, drawn by OracleMessage.
     .replace(/`([^`]*)`/g, (span, code: string) => (code.startsWith('__CITE__') ? span : code.replace(/_/g, ' ')))
     .replace(/\*+/g, '')
@@ -85,15 +91,15 @@ function readTracker(section: ReportSection | undefined) {
   const byReference = new Map<string, string>();
   const tracked: TrackedStoryline[] = [];
   const content = section?.content ?? '';
-  // Entry titles sit at the start of a line and are followed by "| Momentum…".
-  for (const m of content.matchAll(/^\*\*(.+?)\*\*\s*\|[^\n]*\n([\s\S]*?)(?=^\*\*.+?\*\*\s*\||$(?![\s\S]))/gm)) {
+  // Entry titles, in bold or not, sit at the start of a line and are followed by "| Momentum…".
+  for (const m of content.matchAll(/^([^|\n]+)\|\s*Momentum[^\n]*\n([\s\S]*?)(?=^[^|\n]+\|\s*Momentum|$(?![\s\S]))/gm)) {
     const title = plain(m[1]);
     const [first] = references(m[2]);
     // Reference numbers have no legend; the first one in an entry is that entry's own.
     if (first && !byReference.has(first.join())) byReference.set(first.join(), title);
     const text = plain(m[2].replace(/^\s*[*-]\s+/gm, ''))
       .replace(/^Status:\s*/i, '')
-      .replace(/\s*Macro connection:\s*/i, ' ');
+      .replace(MACRO_LABEL, ' ');
     tracked.push({ title, text });
   }
   return { tracked, byReference };
@@ -102,6 +108,8 @@ function readTracker(section: ReportSection | undefined) {
 function readDevelopments(section: ReportSection | undefined, byReference: Map<string, string>): Development[] {
   const developments: Development[] = [];
   const topics = section ? [section, ...section.children] : [];
+  // Older briefings do not label the context: there it is the closing sentence.
+  const isLabelled = topics.some(({ content }) => MACRO_LABEL.test(plain(content)));
   for (const { title: topic, content } of topics) {
     const titled = titledBlocks(content);
     const blocks = titled.length
@@ -112,8 +120,9 @@ function readDevelopments(section: ReportSection | undefined, byReference: Map<s
           .map((body) => ({ title: '', body }));
     for (const { title, body } of blocks) {
       const refs = references(body);
-      const sentences = splitSentences(plain(body));
-      const context = sentences.length > 1 ? sentences.pop()! : null;
+      const [text, labelled] = plain(body).split(MACRO_LABEL);
+      const sentences = splitSentences(text);
+      const context = isLabelled ? (labelled ?? null) : sentences.length > 1 ? sentences.pop()! : null;
       developments.push({
         id: `d${developments.length}`,
         topic: topic === section?.title ? 'Developments' : cleanTitle(topic),
@@ -179,7 +188,7 @@ export function citedSentences(report: ReportDetail): CitedSentence[] {
   const paragraphs = (section ? [section, ...section.children] : []).flatMap((s) => s.content.split(/\n+/));
   return paragraphs.flatMap((paragraph) =>
     // The mark survives `plain`, so each sentence keeps its own references.
-    splitSentences(plain(paragraph.replace(REFERENCE, (_, inner: string) =>
+    splitSentences(plain(paragraph.split(/\*{0,2}Macro connection/i)[0].replace(REFERENCE, (_, inner: string) =>
       readReference(inner).map(([kind, n]) => (kind === 'article' ? `\u27e6${n}\u27e7` : '')).join('')
     ))).flatMap((sentence) => {
       const articles = new Set([...sentence.matchAll(/\u27e6(\d+)\u27e7/g)].map((m) => Number(m[1])));
@@ -208,11 +217,12 @@ const FIELD_LINE =
   /^(Probability|Thesis|Assumes|Confirmed by|Denied by|Exposed sectors|Signal|OSINT|Watch|Status|Macro connection):/gm;
 
 /**
- * Prepares a section for the markdown renderer: numbered links for articles, no internal
+ * Prepares a section for the markdown renderer: numbered links for articles, dated links for the
+ * reports it is based on (a date that matches none is dropped), no internal
  * storyline numbers, no CODE_NAMES, and one paragraph per "Field: value" line instead of a
  * single block.
  */
-export function readableMarkdown(content: string, sources: ReportSource[]): string {
+export function readableMarkdown(content: string, sources: ReportSource[], basedOn: BaseReport[] = []): string {
   return content
     .replace(/^(#{1,6})\s+(.+)$/gm, (_, level: string, title: string) => `${level} ${cleanTitle(title)}`)
     .replace(/\p{Extended_Pictographic}\uFE0F? ?/gu, '')
@@ -226,6 +236,11 @@ export function readableMarkdown(content: string, sources: ReportSource[]): stri
         })
         .join('')
     )
+    .replace(BASE_REFERENCE, (_, kind: string, date: string) => {
+      const type = /weekly/i.test(kind) ? 'weekly' : 'daily';
+      const base = basedOn.find((r) => r.report_type === type && r.report_date === date);
+      return base ? ` [${formatDay(date, 'short')}](/dashboard/report/${base.id})` : '';
+    })
     .replace(/\\?\[(SIGNIFICANT|NOISE)\\?\]\s*/g, '')
     // Keep `__CITE__3__` whole: it is one of Oracle's citations, drawn by OracleMessage.
     .replace(/`([^`]*)`/g, (span, code: string) => (code.startsWith('__CITE__') ? span : code.replace(/_/g, ' ')))

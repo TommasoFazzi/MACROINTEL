@@ -28,7 +28,7 @@ Advanced visualization layer consuming data from `src/api/` REST endpoints. Prov
 - `app/stories/page.tsx` - Storylines map (server metadata + `StorylinesExplorer`). Address: `?theme=ID`, `?storyline=1,2,3` = path followed, in order, `&at=2` = the step being read when it is not the last (`highlight` is the older name and still works)
 - `lib/connections.ts` - Neighbours of a storyline by link strength, why two are linked, and the shortest chain between two
 - `lib/reports.ts` - Report type names and calendar arithmetic (UTC)
-- `lib/briefing.ts` - Turns a report into `developments`, `tracked` storylines and other `sections` (`readBriefing`), and prepares pipeline markdown for reading (`readableMarkdown`)
+- `lib/briefing.ts` - Turns a report into `developments`, `tracked` storylines and other `sections` (`readBriefing`), and prepares pipeline markdown for reading (`readableMarkdown`: numbered links for `[Article N]`, dated links for `[Briefing DATE]` / `[Weekly DATE]`)
 - `lib/storylines.ts` - Plain-language reading of storyline fields: themes, days, summary points, search
 - `lib/oracleQuestions.ts` - What Oracle can answer, for its opening screen and guide
 - `app/sitemap.ts` - Sitemap XML server-side: `/` (priority 1.0), `/insights` (0.9), dynamic insight slugs. Protected routes excluded to avoid redirect signals to Google.

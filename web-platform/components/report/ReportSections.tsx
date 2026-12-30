@@ -11,7 +11,7 @@ import {
 } from '@/lib/briefing';
 import { plural } from '@/lib/landing/text';
 import type { ReportSection } from '@/lib/parseReport';
-import type { ReportSource } from '@/types/dashboard';
+import type { BaseReport, ReportSource } from '@/types/dashboard';
 import type { StorylineNode } from '@/types/stories';
 
 export function SourceRow({ source, className }: { source: ReportSource; className?: string }) {
@@ -91,16 +91,23 @@ export function DevelopmentArticle({ development: d, sources, storylineByTitle }
   );
 }
 
+interface TextSectionProps {
+  id: string;
+  section: ReportSection;
+  sources: ReportSource[];
+  basedOn: BaseReport[];
+}
+
 /** Any other section of the report, as formatted text. */
-export function TextSection({ id, section, sources }: { id: string; section: ReportSection; sources: ReportSource[] }) {
+export function TextSection({ id, section, sources, basedOn }: TextSectionProps) {
   return (
     <section id={id} className="border-b border-line py-9 first:pt-0">
       <h3 className="item mb-3">{cleanTitle(section.title)}</h3>
-      {section.content && <Copy content={section.content} sources={sources} />}
+      {section.content && <Copy content={section.content} sources={sources} basedOn={basedOn} />}
       {section.children.map((child, i) => (
         <div key={i} className="mt-6">
           <h4 className="mb-2 text-lg">{cleanTitle(child.title)}</h4>
-          <Copy content={child.content} sources={sources} />
+          <Copy content={child.content} sources={sources} basedOn={basedOn} />
         </div>
       ))}
     </section>
