@@ -94,7 +94,8 @@ def test_v1_context_shape():
     assert first["excerpt"] == f"{articles[0]['summary']}\n\n{articles[0]['full_text'][:2000]}"
     assert articles[0]["full_text"][:2000] in ctx["user_prompt"]
     assert ctx["storylines_in_prompt"] == [
-        {"rank": 1, "storyline_id": 7, "title": "Red Sea shipping", "summary": "z" * 500}]
+        {"rank": 1, "storyline_id": 7, "title": "Red Sea shipping", "summary": "z" * 500,
+         "recent_articles": []}]
     assert ctx["macro_snapshot"] is None
     # existing keys unchanged
     assert {"report_text", "metadata", "sources"} <= report.keys()

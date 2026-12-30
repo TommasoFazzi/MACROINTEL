@@ -178,13 +178,16 @@ def _v1_article_excerpt(article: dict) -> str:
 
 
 def _storylines_in_prompt(narrative_ctx: dict) -> list:
-    """[{rank, storyline_id, title, summary}] as rendered by _format_narrative_xml()."""
+    """[{rank, storyline_id, title, summary, recent_articles}] as rendered by _format_narrative_xml()."""
     return [
         {
             "rank": s.get("rank"),
             "storyline_id": s.get("id"),
             "title": s.get("title"),
             "summary": (s.get("summary") or "")[:500],
+            "recent_articles": [
+                {"date": a.get("date"), "title": a.get("title")} for a in s.get("recent_articles") or []
+            ],
         }
         for s in narrative_ctx.get("storylines", [])
     ]
@@ -317,6 +320,12 @@ def _split_mixed_markers(report_text: str) -> str:
         lambda m: re.sub(r", ?(?=Article|Storyline)", "] [", m.group(0)),
         report_text,
     )
+
+
+def _key_developments(report_text: str) -> str:
+    """Key Developments section without citation markers: their numbers belong to that day's list."""
+    match = re.search(r"^## Key Developments\s*\n(.*?)(?=^## |\Z)", report_text or "", re.MULTILINE | re.DOTALL)
+    return re.sub(r"\s*\[(?:Article|Storyline)[^\]]*\]", "", match.group(1)).strip() if match else ""
 
 
 def _lead_sentence(report_text: str) -> str:
@@ -2555,6 +2564,35 @@ Respond with JSON only:"""
                     return text
         return '\n'.join(lines)
 
+    def _fetch_earlier_briefings(self, before: str, limit: int = 3) -> List[Dict[str, str]]:
+        """The last `limit` daily briefings before a date: date, title and Key Developments.
+
+        Without them the writer cannot tell what readers already know and presents an event of
+        two days ago as new.
+        """
+        try:
+            with self.db.get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT DISTINCT ON (report_date) report_date, metadata->>'title',
+                               COALESCE(NULLIF(final_content, ''), draft_content)
+                        FROM reports
+                        WHERE report_type = 'daily' AND report_date < %s
+                        ORDER BY report_date DESC, id DESC
+                        LIMIT %s
+                        """,
+                        (before, limit),
+                    )
+                    rows = cur.fetchall()
+        except Exception as e:
+            logger.warning(f"Earlier briefings not available, repeated events may read as new: {e}")
+            return []
+        return [
+            {"date": str(day), "title": title or "", "developments": _key_developments(text)}
+            for day, title, text in rows
+        ]
+
     def _generate_strategic_report(
         self,
         macro_analysis_json: dict,
@@ -2593,6 +2631,7 @@ Respond with JSON only:"""
             regime_context_xml = "<regime_history>No historical data available.</regime_history>"
 
         adapted_articles = _adapt_articles_for_strategic_prompt(articles)
+        earlier_briefings = self._fetch_earlier_briefings(date_str)
 
         system_prompt, user_prompt = build_strategic_intelligence_prompt(
             macro_analysis_json=macro_analysis_json,
@@ -2602,6 +2641,7 @@ Respond with JSON only:"""
             target_date=date_str,
             data_quality_flags=data_quality_flags,
             macro_context_raw=macro_context_raw,
+            earlier_briefings=earlier_briefings,
         )
 
         try:

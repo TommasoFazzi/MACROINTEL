@@ -193,13 +193,16 @@ class CitationVerifier:
             if a is None:
                 bad_articles.add(n)
                 continue
-            blocks.append(f"[Article {n}] ({a.get('source') or 'n/a'}) {a.get('title') or ''}. {a.get('excerpt') or ''}")
+            published = f", published {a['date'][:10]}" if a.get('date') else ""
+            blocks.append(f"[Article {n}] ({a.get('source') or 'n/a'}{published}) {a.get('title') or ''}. {a.get('excerpt') or ''}")
         for n in claim.storyline_refs[:_MAX_REFS_PER_CLAIM]:
             s = storylines.get(n)
             if s is None:
                 bad_storylines.add(n)
                 continue
-            blocks.append(f"[Storyline {n}] {s.get('title') or ''}. {s.get('summary') or ''}")
+            recent = "; ".join(f"{r.get('date')}: {r.get('title')}" for r in s.get('recent_articles') or [])
+            blocks.append(f"[Storyline {n}] {s.get('title') or ''}. {s.get('summary') or ''}"
+                          + (f" Recent articles: {recent}" if recent else ""))
         return "\n\n".join(blocks), bad_articles, bad_storylines
 
     def _judge(self, batch: List[Tuple[ExtractedClaim, str]]) -> List[ClaimVerdict]:
