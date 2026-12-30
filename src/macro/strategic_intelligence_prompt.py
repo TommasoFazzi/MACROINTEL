@@ -14,6 +14,8 @@
 # SYSTEM PROMPT
 # =============================================================================
 
+from datetime import date, timedelta
+
 STRATEGIC_INTELLIGENCE_SYSTEM_PROMPT = """
 You are a senior strategic intelligence analyst for a proprietary geopolitical
 and macroeconomic intelligence system. Your audience ranges from the system owner
@@ -202,10 +204,17 @@ sentences must not introduce new concrete facts.
 # OUTPUT INSTRUCTIONS
 # =============================================================================
 
+def _calendar(target_date: str) -> str:
+    """The report's day and the six before it with weekdays, so the writer never computes one."""
+    day = date.fromisoformat(target_date)
+    return ", ".join(f"{d:%A} {d.day} {d:%B}" for d in (day - timedelta(days=n) for n in range(7)))
+
+
 def build_output_instructions(target_date: str) -> str:
     return f"""
 === OUTPUT INSTRUCTIONS ===
 Date: {target_date}
+Calendar, today first: {_calendar(target_date)}
 
 Produce a structured intelligence report with EXACTLY these 7 sections,
 in this order. Use ## for section headers, ### for subsections.
@@ -232,6 +241,9 @@ a domain. CYBERSECURITY and TECH are distinct categories:
 Each development: 80-120 words, prose only, no sub-bullets.
 
 Required elements per development:
+  - Date of every event, weekday and day: "Cuba cut diplomatic ties on Monday 28 December".
+    Take it from the articles or storylines, never guess it. If they do not say when it
+    happened, write "reported on" with the article's date
   - Named actors: specific individuals, organizations, governments
     (never "authorities" or "officials")
   - Causal chain: what caused this, who decided it, why now, only if the articles or
@@ -249,6 +261,12 @@ Skip events without named actors. Include an important event even when it has no
 market link, and say so in one short sentence. Do not invent a connection.
 Skip research papers and product announcements that change nothing for a government, a
 market or public security.
+
+Continuity:
+  - EARLIER BRIEFINGS shows what readers already know. If one of them covered an event, do not
+    present it as new: lead with what changed since then, and recall the event in one short
+    sentence with its date. If nothing changed, leave it out.
+  - An earlier briefing is never a source: cite only today's articles and storylines.
 
 ---
 
@@ -384,6 +402,7 @@ def build_strategic_intelligence_prompt(
     target_date: str,
     data_quality_flags: list,
     macro_context_raw: str = "",
+    earlier_briefings: list | None = None,
 ) -> tuple[str, str]:
     """
     Assembla il prompt completo per la LLM call #2.
@@ -401,8 +420,9 @@ def build_strategic_intelligence_prompt(
       [6] Macro analysis oggi    — segnali del giorno
       [7] Storylines             — narrative in evoluzione
       [8] OSINT articles         — fonti primarie
-      [9] Cross-validation rules — come incrociare tutto
-      [10] Output instructions   — cosa produrre
+      [9] Earlier briefings      — cosa i lettori sanno già (non è una fonte)
+      [10] Cross-validation rules — come incrociare tutto
+      [11] Output instructions   — cosa produrre
 
     Ordine: prima il frame e i limiti (coordinate + ipotesi), poi i dati
     storici, poi le fonti primarie, poi le istruzioni di output.
@@ -450,10 +470,13 @@ def build_strategic_intelligence_prompt(
     # [8] OSINT articles
     user_sections.append(_build_articles_section(articles))
 
-    # [9] Cross-validation rules
+    # [9] Earlier briefings
+    user_sections.append(_build_earlier_briefings_section(earlier_briefings or []))
+
+    # [10] Cross-validation rules
     user_sections.append(CROSS_VALIDATION_BLOCK)
 
-    # [10] Output instructions
+    # [11] Output instructions
     user_sections.append(build_output_instructions(target_date))
 
     user_prompt = "\n\n".join(user_sections)
@@ -646,6 +669,16 @@ def _build_macro_analysis_section(macro_analysis_json: dict) -> str:
             )
 
     lines.append(f"\nFreshness: {macro_analysis_json.get('freshness_note', 'N/A')}")
+    return "\n".join(lines)
+
+
+def _build_earlier_briefings_section(briefings: list) -> str:
+    """`briefings`: [{date, title, developments}], newest first."""
+    lines = ["=== EARLIER BRIEFINGS (what readers already know; never a source) ==="]
+    if not briefings:
+        lines.append("None available.")
+    for b in briefings:
+        lines.append(f"--- Briefing of {b['date']}: {b['title']} ---\n{b['developments']}")
     return "\n".join(lines)
 
 
