@@ -1,0 +1,35 @@
+# Focus areas of the global daily report.
+# live_filter: true marks the five original areas used by `mode: embedding`
+# (config/report_selection.yaml). `mode: balanced` keeps room for every area.
+areas:
+  - id: cyber
+    live_filter: true
+    text: "cybersecurity threats, state-sponsored cyber attacks, ransomware campaigns, and critical infrastructure vulnerabilities"
+  - id: technology
+    live_filter: true
+    text: "breakthroughs in artificial intelligence, semiconductor supply chain shifts, and dual-use technology regulations"
+  - id: conflicts
+    live_filter: true
+    balanced: false   # too broad next to the regional areas below
+    text: "escalation of military conflicts, diplomatic ruptures, and changing alliances in NATO, Russia, China, and Middle East"
+  - id: territory
+    live_filter: true
+    balanced: false
+    text: "territorial control changes, strategic military movements, maritime security in choke points, and border disputes"
+  - id: economy
+    live_filter: true
+    text: "global economic impact of sanctions, energy market volatility, and trade protectionism policies"
+  - id: middle_east
+    text: "Israel, Gaza, Hezbollah, Lebanon, Iran, Houthis, Syria and Gulf: strikes, ceasefires, negotiations"
+  - id: russia_ukraine_europe
+    text: "war in Ukraine, Russian military and foreign policy, NATO and European security"
+  - id: china_east_asia
+    text: "China, Taiwan, Japan and the Koreas: security, trade and diplomacy"
+  - id: south_southeast_asia
+    text: "India, Pakistan, Bangladesh, Myanmar, Indonesia, Philippines, Malaysia: politics, security and diplomacy"
+  - id: africa
+    text: "Sudan, Ethiopia, Sahel, Horn of Africa, Congo, Nigeria: conflict, coups and foreign influence"
+  - id: latin_america
+    text: "Cuba, Venezuela, Mexico, Brazil, Colombia: politics, security and US relations"
+  - id: us_eu_policy
+    text: "United States and European Union foreign, defence and trade policy decisions"

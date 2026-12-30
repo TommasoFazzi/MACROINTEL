@@ -135,7 +135,8 @@ flowchart TD
 
     LLM1 --> RAG
 
-    RAG["**RAG Pipeline**
+    RAG["**RAG Pipeline** (v1 fallback and Romania only,
+    the v2 prompt has no history section)
     Multi-query expansion (2-3 variants)
     Vector search HNSW (top-20 per query, chunks table)
     Cross-encoder reranking mmarco-mMiniLMv2-L12-H384-v1 → top-10
@@ -153,7 +154,7 @@ flowchart TD
     LLM2["**LLM Call #2: Strategic Report**
     Model: gemini-2.5-flash with system_instruction
     Input: Call #1 output + regime history XML + raw indicator coordinates
-           + RAG chunks + narrative XML + OSINT articles
+           + narrative XML + 30 OSINT articles (config/report_selection.yaml)
     Cross-validation: every market move grounded in ≥2 of 3 layers
     (ontology / trend coordinates / events); osint_anchor hypotheses
     resolved against today's articles

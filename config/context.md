@@ -20,6 +20,10 @@ Configuration layer that parameterizes the ingestion and NLP modules. Changes to
   - Examples: LMT (Lockheed Martin), TSM (TSMC), XOM (ExxonMobil), JPM (JPMorgan)
   - Used by LLM to extract trade signals from geopolitical news
 
+- `focus_areas.yaml` - Focus areas of the global daily report (`live_filter: true` = the five areas of the live filter; `balanced: false` = left out of the balanced selection)
+
+- `report_selection.yaml` - How the global daily report chooses its articles: `mode`, `writer_articles`, publisher cap, places per area, weights
+
 - `entity_blocklist.yaml` - NER false positive filters
   - Categories: `temporal` (days, months in IT/EN/ES/FR), `vague_references` ("The Government", "Officials"), `media_artifacts` (Reuters, BREAKING), `numbers_years`, `pronouns_articles`, `generic_words`, `nationality_adjectives`, `generic_roles`
   - `valid_acronyms` - Protected terms (UN, EU, NATO, G7, G20)

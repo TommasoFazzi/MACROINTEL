@@ -29,7 +29,7 @@ _STORYLINE = {
 # v2: _generate_strategic_report
 # ---------------------------------------------------------------------------
 
-def test_v2_context_has_top10_with_exact_excerpts():
+def test_v2_context_has_every_article_with_exact_excerpts():
     gen = object.__new__(ReportGenerator)
     gen._reasoning_model = MagicMock()
     gen._reasoning_model.generate.return_value = "report body"
@@ -44,14 +44,14 @@ def test_v2_context_has_top10_with_exact_excerpts():
 
     assert result["success"]
     ctx_articles = result["articles_in_prompt"]
-    assert [a["n"] for a in ctx_articles] == list(range(1, 11))
-    assert [a["article_id"] for a in ctx_articles] == [100 + i for i in range(10)]
+    assert [a["n"] for a in ctx_articles] == list(range(1, 13))
+    assert [a["article_id"] for a in ctx_articles] == [100 + i for i in range(12)]
     # The excerpt is exactly what the prompt rendered for [Article N]
     for a in ctx_articles:
         assert len(a["excerpt"]) == 500
         assert f"[Article {a['n']}]" in result["user_prompt"]
         assert f"Summary:  {a['excerpt']}" in result["user_prompt"]
-    assert "[Article 11]" not in result["user_prompt"]
+    assert "(top 12 by relevance)" in result["user_prompt"]
     # user_prompt / system_prompt are the strings passed to the writer
     args, kwargs = gen._reasoning_model.generate.call_args
     assert args[0] == result["user_prompt"]
@@ -150,3 +150,54 @@ def test_macro_snapshot_empty_when_no_data():
     svc._get_macro_indicators.return_value = []
     snap = rg._capture_macro_snapshot(svc, date(2026, 10, 9))
     assert snap["rows"] == [] and snap["target_date"] is None
+
+
+# ---------------------------------------------------------------------------
+# what the v2 writer reads, and what is stored as a source
+# ---------------------------------------------------------------------------
+
+def _v2_report(articles, writer_ok=True):
+    gen = _v1_generator(articles, [])
+    gen._generate_macro_analysis = MagicMock(return_value={
+        "success": False, "result": {}, "_phase3": {"indicator_values": {"GOLD": 1.0}}})
+    gen._generate_macro_analysis_v2 = MagicMock(return_value={
+        "success": True, "result": {"risk_regime": {"label": "neutral", "confidence": 0.5}}})
+    gen._format_macro_dashboard_v2 = MagicMock(return_value="")
+    gen._generate_strategic_report = MagicMock(return_value={
+        "success": writer_ok, "report_text": "Body [Article 7].", "system_prompt": "", "user_prompt": "",
+        "articles_in_prompt": [], "error": "x"})
+    gen._retrieve_history = MagicMock(return_value=[{"title": "old", "link": "h", "similarity": 0.5}])
+    service = MagicMock()
+    service.get_macro_context_text.return_value = "macro"
+    with patch.object(rg, "get_openbb_service", return_value=MagicMock(return_value=service)), \
+         patch.object(rg, "_capture_macro_snapshot", return_value=None):
+        return gen, gen.generate_report(focus_areas=["geo"])
+
+
+def test_v2_stores_only_what_the_writer_read():
+    articles = [_article(i) for i in range(45)]
+    gen, report = _v2_report(articles)
+
+    given = gen._generate_strategic_report.call_args.kwargs["articles"]
+    assert given == articles[:30]
+    assert [s["link"] for s in report["sources"]["recent_articles"]] == [a["link"] for a in given]
+    assert report["sources"]["historical_context"] == []
+    assert report["metadata"]["recent_articles_count"] == 30
+    gen._retrieve_history.assert_not_called()
+
+
+def test_v1_fallback_still_reads_and_stores_history():
+    articles = [_article(i) for i in range(45)]
+    gen, report = _v2_report(articles, writer_ok=False)
+
+    gen._retrieve_history.assert_called_once()
+    assert len(report["sources"]["recent_articles"]) == 45
+    assert report["sources"]["historical_context"][0]["title"] == "old"
+
+
+def test_balanced_failure_keeps_the_live_filter():
+    gen = object.__new__(ReportGenerator)
+    gen.nlp = MagicMock()
+    gen.nlp.embedding_model.encode.side_effect = RuntimeError("boom")
+    live = [_article(1)]
+    assert gen._choose_articles([_article(1), _article(2)], live, MagicMock(mode="balanced")) is live

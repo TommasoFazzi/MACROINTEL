@@ -625,18 +625,12 @@ def _build_macro_analysis_section(macro_analysis_json: dict) -> str:
     return "\n".join(lines)
 
 
-# Maximum articles included in the LLM prompt context.
-# Matches the "top 10 by relevance" stated in the system prompt and output instructions.
-# Increase with caution — each article adds ~300-500 tokens; 10 keeps total input ~7,800 tokens.
-_MAX_ARTICLES_IN_PROMPT: int = 10
-
-
 def _build_articles_section(articles: list) -> str:
     lines = [
-        f"=== TODAY'S OSINT ARTICLES (top {_MAX_ARTICLES_IN_PROMPT} by relevance) ===",
+        f"=== TODAY'S OSINT ARTICLES (top {len(articles)} by relevance) ===",
         "Cite as [Article N] for every specific factual claim.\n",
     ]
-    for i, article in enumerate(articles[:_MAX_ARTICLES_IN_PROMPT], 1):
+    for i, article in enumerate(articles, 1):
         lines.append(f"[Article {i}]")
         lines.append(f"  Title:    {article.get('title', 'N/A')}")
         lines.append(f"  Source:   {article.get('source', 'N/A')}")
