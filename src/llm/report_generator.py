@@ -2649,7 +2649,7 @@ Respond with JSON only:"""
                 user_prompt,
                 system=system_prompt,
                 temperature=0.35,
-                max_tokens=8192,
+                max_tokens=16384,       # includes the model's reasoning: 8192 cut a test briefing short
             ))
             return {
                 'success': True,

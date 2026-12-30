@@ -1,9 +1,11 @@
 """T1 is a preview model: when Google withdraws it, the report must still be written."""
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 from google.api_core import exceptions as gexc
 
+from src.llm import llm_factory
 from src.llm.llm_factory import GeminiClient, LLMFactory
 
 
@@ -57,3 +59,16 @@ def test_t1_has_a_fallback(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "x")
     client = LLMFactory.get("t1")
     assert client._fallback_model and client._fallback_model != client.model_name
+
+
+@pytest.mark.parametrize("finish_reason, logged", [("MAX_TOKENS", True), ("STOP", False)])
+def test_a_text_cut_at_the_limit_is_logged(monkeypatch, finish_reason, logged):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    log = MagicMock()
+    monkeypatch.setattr(llm_factory, "logger", log)
+    client = GeminiClient("main", timeout=5)
+    reason = SimpleNamespace(name=finish_reason)
+    monkeypatch.setattr(client, "_generate_content", lambda *a, **k: SimpleNamespace(
+        text="half a brief", candidates=[SimpleNamespace(finish_reason=reason)]))
+    assert client.generate("p", max_tokens=10) == "half a brief"
+    assert log.error.called is logged
