@@ -294,8 +294,9 @@ Ten core steps + two conditional:
 | 9 | `generate_report` | Macro 2-call analysis + RAG + strategic report | Fail fast |
 | 10 | `generate_romania_report` | Romania vertical daily briefing (disabled, see Romania Vertical) | Continue |
 | 11 | `storyline_shadow` | Affair cards (T6) + new storyline formation, shadow tables only | Continue |
-| 12* | `weekly_report` | Weekly meta-analysis | Sundays only |
-| 13* | `monthly_recap` | Monthly recap | After 4 weekly reports |
+| 12 | `fact_register` | Register of dated facts (T6), shadow tables only | Continue |
+| 13* | `weekly_report` | Weekly meta-analysis | Sundays only |
+| 14* | `monthly_recap` | Monthly recap | After 4 weekly reports |
 
 Market data is fetched separately by `evening_market_fetch.yml` (21:30 UTC, post-NYSE close); morning reports read the previous session's close.
 

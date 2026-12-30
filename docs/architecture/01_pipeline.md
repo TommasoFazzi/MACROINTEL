@@ -94,7 +94,11 @@ flowchart TD
     scripts/storyline_shadow.py
     Affair cards (T6) + new formation → storyline_shadow* tables, read by nothing yet"]
 
-    S10 --> S11 --> COND{Sunday?}
+    S12["**Step 12: Fact Register** ⚠️ continue_on_failure
+    scripts/fact_register.py
+    Dated facts of each shadow storyline (T6) → facts* tables, read by nothing yet"]
+
+    S10 --> S11 --> S12 --> COND{Sunday?}
     COND -- Yes --> WEEKLY["Weekly Report
     generate_weekly_report.py"]
     COND -- No --> DONE

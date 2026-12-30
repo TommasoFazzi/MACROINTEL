@@ -220,6 +220,14 @@ DEFAULT_STEPS = [
         timeout_seconds=1200,  # 20 min: 10,608 cards took 395s with 96 workers, here ~250 with 16
         continue_on_failure=True
     ),
+    PipelineStep(
+        name="fact_register",
+        # Needs today's shadow storylines. Nothing reads its tables yet.
+        command="python scripts/fact_register.py",
+        description="Register of dated facts, shadow tables only",
+        timeout_seconds=1200,  # the script stops by itself after 15 min and saves what it has
+        continue_on_failure=True
+    ),
 ]
 if not is_vertical_enabled("romania"):
     DEFAULT_STEPS = [s for s in DEFAULT_STEPS if s.name != "generate_romania_report"]
@@ -863,6 +871,7 @@ Steps (see DEFAULT_STEPS — market data is NOT here, it runs in the evening wor
      9. generate_report        - Generate daily report
     10. generate_romania_report- Romania daily report (only if enabled in config/verticals.yaml)
     11. storyline_shadow       - Affair cards + new storyline formation (shadow tables)
+    12. fact_register          - Register of dated facts (shadow tables)
     Conditional: weekly_report (Sundays), monthly_recap (after 4 weekly reports)
         """
     )

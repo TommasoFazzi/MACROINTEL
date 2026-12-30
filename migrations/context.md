@@ -180,6 +180,11 @@ The **OntologyManager** (`src/knowledge/ontology_manager.py`) loads `config/asse
 - `050_storyline_shadow.sql` — `article_affair_cards` (LLM card per article + its `vector(384)`), `storyline_shadow`, `storyline_shadow_articles` (one storyline per article), `storyline_shadow_waiting`. Written only by `scripts/storyline_shadow.py`; nothing reads them yet, not exposed to Oracle. Idempotent, additive.
   - Rollback: `050_storyline_shadow_rollback.sql` (lossy: cards cost about $0.13 per 1,000 articles to make again).
 
+### Register of Dated Facts (2026-12-30)
+
+- `051_fact_register.sql` — `facts` (text, `event_date` with precision or NULL, `first_reported`, `claimed_by`, `corrects`, `vector(384)`), `fact_articles` (sources; `other_affair`), `fact_read_articles`. Written only by `scripts/fact_register.py`; nothing reads them yet, not exposed to Oracle. Idempotent, additive.
+  - Rollback: `051_fact_register_rollback.sql` (lossy: about $0.10 per 1,000 articles to extract again).
+
 ### Ingestion Freshness (2026-10-26)
 
 - `049_ingestion_seen_links.sql` — `ingestion_seen_links(link TEXT PK, source TEXT, first_seen_at TIMESTAMPTZ DEFAULT NOW())` + index on `first_seen_at` (`openspec/changes/ingestion-freshness-fix/`). Links ingestion has selected and extracted. Together with `articles.link` it defines "already attempted" for `select_new_items` in `src/ingestion/pipeline.py`, which replaced the 24h publication-date filter. Needed because links dropped after extraction (relevance filter, content-hash duplicate, failed extraction, old scraped page) never reach `articles`.
@@ -232,6 +237,7 @@ Migrations applied to the Hetzner production database (as of 2026-03-24):
   → 048 (report_generation_context — additive, depends only on reports)
   → 049 (ingestion_seen_links — additive, no dependencies)
   → 050 (affair cards + shadow storylines — additive, depends only on articles)
+  → 051 (register of dated facts — additive, depends only on articles)
 ```
 
 Run a single migration:
