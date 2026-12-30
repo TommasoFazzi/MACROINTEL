@@ -197,6 +197,7 @@ flowchart TD
     bullet_generator["bullet_generator.py"]
     clustering_validation["clustering_validation.py"]
     config["config.py"]
+    fact_register["fact_register.py"]
     formation_labels["formation_labels.py"]
     formation_representation["formation_representation.py"]
     narrative_processor["narrative_processor.py"]
@@ -218,6 +219,7 @@ flowchart TD
     bullet_generator --> utils
     clustering_validation --> utils
     config --> utils
+    fact_register --> utils
     narrative_processor --> llm
     narrative_processor --> storage
     narrative_processor --> utils
@@ -229,6 +231,8 @@ flowchart TD
     clustering_validation --> EXT_pydantic
     clustering_validation --> EXT_sklearn
     config --> EXT_pydantic
+    fact_register --> EXT_numpy
+    fact_register --> EXT_pydantic
     formation_labels --> EXT_numpy
     formation_representation --> EXT_numpy
     narrative_processor --> EXT_numpy
