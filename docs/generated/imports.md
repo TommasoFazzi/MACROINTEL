@@ -125,6 +125,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
+    article_selection["article_selection.py"]
     citation_verifier["citation_verifier.py"]
     conversation_memory["conversation_memory.py"]
     llm_factory["llm_factory.py"]
@@ -174,6 +175,7 @@ flowchart TD
     sql_tool --> utils
     ticker_themes_tool --> services
     ticker_themes_tool --> utils
+    article_selection --> EXT_numpy
     citation_verifier --> EXT_pydantic
     llm_factory --> EXT_pydantic
     rag_evidence --> EXT_pydantic
