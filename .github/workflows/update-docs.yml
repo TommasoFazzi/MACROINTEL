@@ -55,7 +55,7 @@ jobs:
           node-version: '22'
 
       - name: Install deps
-        run: npm ci
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
 
       - name: Install graphviz
         run: sudo apt-get install -y graphviz

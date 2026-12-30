@@ -129,7 +129,6 @@ flowchart TD
     conversation_memory["conversation_memory.py"]
     llm_factory["llm_factory.py"]
     oracle_orchestrator["oracle_orchestrator.py"]
-    query_analyzer["query_analyzer.py"]
     query_router["query_router.py"]
     rag_evidence["rag_evidence.py"]
     report_generator["report_generator.py"]
@@ -154,7 +153,6 @@ flowchart TD
     conversation_memory --> utils
     oracle_orchestrator --> storage
     oracle_orchestrator --> utils
-    query_analyzer --> utils
     query_router --> utils
     rag_evidence --> utils
     report_generator --> finance
@@ -178,7 +176,6 @@ flowchart TD
     ticker_themes_tool --> utils
     citation_verifier --> EXT_pydantic
     llm_factory --> EXT_pydantic
-    query_analyzer --> EXT_pydantic
     rag_evidence --> EXT_pydantic
     report_generator --> EXT_numpy
     report_generator --> EXT_psycopg2

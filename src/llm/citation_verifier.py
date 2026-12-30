@@ -38,6 +38,8 @@ _JUDGE_BATCH_SIZE = 10
 _MAX_REFS_PER_CLAIM = 3
 _MAX_FLAGGED = 30
 _JSON_ATTEMPTS = 2
+# Above this share of claims without a verdict the metrics say little about the report.
+MAX_UNJUDGED_SHARE = 0.2
 _T3_TIMEOUT_S = 180  # extraction emits up to ~4k tokens; the tier default (45s) is too short
 _MARKER_RE = re.compile(r"\[(Article|Storyline)s?\s+([\d,\s]+)\]")
 
@@ -144,6 +146,7 @@ class CitationVerifier:
             verdict_shares={
                 v: round(counts.get(v, 0) / n_judged, 4) if n_judged else 0.0 for v in _VERDICTS
             },
+            n_unjudged=len(judgeable) - n_judged,
             flagged=flagged,
         )
 
@@ -200,6 +203,17 @@ class CitationVerifier:
         return "\n\n".join(blocks), bad_articles, bad_storylines
 
     def _judge(self, batch: List[Tuple[ExtractedClaim, str]]) -> List[ClaimVerdict]:
+        """Verdicts for a batch; claims the judge skipped are asked once more."""
+        found = self._ask_judge(batch)
+        missing = [i for i in range(len(batch)) if i not in found]
+        if missing:
+            logger.warning(f"Judge skipped {len(missing)} of {len(batch)} claims, asking again")
+            retried = self._ask_judge([batch[i] for i in missing])
+            found.update({missing[k]: verdict for k, verdict in retried.items()})
+        return [found[i] for i in sorted(found)]
+
+    def _ask_judge(self, batch: List[Tuple[ExtractedClaim, str]]) -> Dict[int, ClaimVerdict]:
+        """One judge call: valid verdicts by position in the batch."""
         user = "\n\n".join(
             f"### CLAIM {i}\nCLAIM: {claim.claim}\nCITED ITEMS:\n{evidence}"
             for i, (claim, evidence) in enumerate(batch, 1)
@@ -210,18 +224,19 @@ class CitationVerifier:
             if isinstance(item, dict) and str(item.get("id", "")).isdigit():
                 by_id[int(item["id"])] = item
 
-        verdicts = []
+        verdicts = {}
         for i, (claim, _) in enumerate(batch, 1):
             item = by_id.get(i)
             if item is None or item.get("verdict") not in _VERDICTS:
-                logger.warning(f"Judge returned no valid verdict for claim {i}: {claim.claim[:80]}")
                 continue
-            verdicts.append(ClaimVerdict(
+            verdicts[i - 1] = ClaimVerdict(
                 claim=claim.claim,
                 article_refs=claim.article_refs,
                 storyline_refs=claim.storyline_refs,
                 verdict=item["verdict"],
                 quote=str(item.get("quote") or ""),
                 reason=str(item.get("reason") or ""),
-            ))
+            )
+        if len(verdicts) < len(batch):  # shape only: the reply quotes article text and CI logs are public
+            logger.warning(f"Judge reply had keys {sorted(data)} and ids {sorted(by_id)} for {len(batch)} claims")
         return verdicts

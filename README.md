@@ -120,7 +120,6 @@ INTELLIGENCE_ITA/
 │   │   ├── report_generator.py           # RAG pipeline + macro 2-call architecture (~4200 lines)
 │   │   ├── oracle_orchestrator.py        # Oracle 2.0 agentic coordinator (Claude Sonnet 4.6)
 │   │   ├── storyline_scoring.py          # Romania vertical 5-component relevance scoring
-│   │   ├── query_analyzer.py             # Structured filter extraction from NL queries
 │   │   ├── conversation_memory.py        # In-memory context deque (maxlen=10)
 │   │   ├── schemas.py                    # Pydantic schemas for LLM structured output
 │   │   └── tools/

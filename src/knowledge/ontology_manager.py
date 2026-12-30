@@ -198,8 +198,8 @@ class OntologyManager:
         Args:
             indicators: List of dicts from macro_indicators table
                         (must have 'indicator_key', 'value', 'previous_value', 'category')
-            prev_indicators: Optional list of previous-day indicators for delta calculation.
-                             If provided, used for delta; otherwise falls back to 'previous_value' field.
+            prev_indicators: Optional list of previous-day indicators, used for the delta only
+                             when an indicator has no 'previous_value'.
             top_n: Number of top movers to return (default: 6)
             z_score_threshold: Z-score threshold (reserved for future use)
             metadata: Optional {key: {staleness_days, expected_frequency, ...}}
@@ -232,7 +232,11 @@ class OntologyManager:
             except (ValueError, TypeError):
                 continue
 
-            prev_value = prev_map.get(key) or ind.get('previous_value')
+            # The stored value is the real prior close. prev_indicators can hold the same
+            # session as indicators: in the morning both lookups fall back to last evening.
+            prev_value = ind.get('previous_value')
+            if prev_value is None:
+                prev_value = prev_map.get(key)
             if prev_value is None:
                 continue
 

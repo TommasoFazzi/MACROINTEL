@@ -4,7 +4,6 @@ Funzioni di grading per gli LLM evals.
 Indice:
   - grade_intent / aggregate_intent_metrics     → P1 Intent Classification
   - grade_relevance / aggregate_relevance_metrics → P2 Relevance Filter
-  - grade_query_analyzer                         → P3 Query Analyzer
   - grade_sql / aggregate_sql_metrics            → P4 SQL Generation (deterministico)
 
 Ogni grader prende l'output del modello e il caso di test atteso,
@@ -124,73 +123,6 @@ def aggregate_relevance_metrics(results: list[dict]) -> dict:
         "f1": round(f1, 3),
         "tp": tp, "fp": fp, "fn": fn, "tn": tn,
         "_total": total,
-    }
-
-
-# ---------------------------------------------------------------------------
-# P3 — Query Analyzer (field-level precision)
-# ---------------------------------------------------------------------------
-
-def grade_query_analyzer(output: dict, expected: dict) -> dict:
-    """
-    Field-level precision per i filtri estratti:
-    - start_date / end_date: exact match ISO string
-    - categories: precision del subset (case-insensitive)
-    - gpe_filter: verifica che i valori attesi siano contenuti nell'output
-    """
-    field_scores: dict[str, Any] = {}
-
-    # Date: confronto ISO string (già normalizzato da _post_process_dates)
-    # Il test deve passare l'output come stringhe ISO prima di questa funzione
-    for date_field in ("start_date", "end_date"):
-        exp_val = expected.get(date_field)
-        got_val = output.get(date_field)
-        if exp_val is None:
-            # Se l'atteso è null, ci aspettiamo null nell'output
-            field_scores[date_field] = got_val is None
-        else:
-            field_scores[date_field] = got_val == exp_val
-
-    # Categories: subset precision (case-insensitive)
-    if expected.get("categories") is not None:
-        exp_cats = {c.strip().upper() for c in expected["categories"]}
-        got_cats = {c.strip().upper() for c in (output.get("categories") or [])}
-        if exp_cats:
-            field_scores["categories"] = round(len(exp_cats & got_cats) / len(exp_cats), 3)
-        else:
-            field_scores["categories"] = 1.0
-
-    # GPE filter: verifica che i valori attesi siano nel risultato
-    if expected.get("gpe_filter_contains") is not None:
-        got_gpe = {g.strip().upper() for g in (output.get("gpe_filter") or [])}
-        all_found = all(
-            g.strip().upper() in got_gpe
-            for g in expected["gpe_filter_contains"]
-        )
-        field_scores["gpe_filter"] = all_found
-    elif expected.get("gpe_filter") is not None:
-        exp_gpe = {g.strip().upper() for g in expected["gpe_filter"]}
-        got_gpe = {g.strip().upper() for g in (output.get("gpe_filter") or [])}
-        field_scores["gpe_filter"] = exp_gpe == got_gpe
-
-    # Score aggregato: media dei campi valutati
-    numeric = [v for v in field_scores.values() if isinstance(v, (int, float))]
-    bool_as_num = [1.0 if v else 0.0 for v in field_scores.values() if isinstance(v, bool)]
-    all_scores = numeric + bool_as_num
-    # Ricalcola uniformemente
-    all_scores = []
-    for v in field_scores.values():
-        if isinstance(v, bool):
-            all_scores.append(1.0 if v else 0.0)
-        elif isinstance(v, float):
-            all_scores.append(v)
-
-    aggregate = round(sum(all_scores) / len(all_scores), 3) if all_scores else 0.0
-
-    return {
-        "pass": aggregate >= 0.8,
-        "score": aggregate,
-        "fields": field_scores,
     }
 
 

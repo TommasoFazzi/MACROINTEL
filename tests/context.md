@@ -95,5 +95,5 @@ pytest --cov=src --cov-report=html
 pytest -v
 
 # Specific test file
-pytest tests/test_llm/test_query_analyzer.py
+pytest tests/test_llm/test_citation_verifier.py
 ```
