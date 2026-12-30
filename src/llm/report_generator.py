@@ -23,6 +23,11 @@ from pydantic import ValidationError
 from ..storage.database import DatabaseManager
 from ..nlp.processing import NLPProcessor
 from ..utils.logger import get_logger
+from ..utils.run_summary import report_run_section, report_run_warning
+from .article_selection import (
+    Publisher, balanced_areas, compare_selections, live_filter_areas, load_focus_areas,
+    load_selection_config, select_articles,
+)
 from .schemas import IntelligenceReportMVP, IntelligenceReport, MacroAnalysisResult, MacroDashboardItem
 from .tools.rag_tool import RERANKER_MODEL, apply_authority_rerank
 
@@ -666,6 +671,67 @@ Output ONLY the {self.expansion_variants} variant queries, one per line, without
             )
 
         return reranked[:top_k]
+
+    def _retrieve_history(self, rag_queries: List[str], rag_top_k: int) -> List[Dict]:
+        """Historical chunks for the writer: expanded searches, deduplication, reranking."""
+        logger.info("\n[STEP 2] Retrieving historical context via RAG...")
+        # Cast a wider net when the reranker will cut the list
+        search_top_k = rag_top_k * 2 if self.enable_reranking else rag_top_k
+        results: List[Dict] = []
+        for query in self.expand_rag_queries(rag_queries):
+            results.extend(self.get_rag_context(query, top_k=search_top_k))
+        logger.info(f"✓ Retrieved {len(results)} total chunks from RAG")
+
+        chunks = self.deduplicate_chunks_advanced(results)
+        if self.enable_reranking and chunks and rag_queries:
+            chunks = self._rerank_chunks(
+                query=rag_queries[0],
+                chunks=chunks,
+                top_k=self.reranking_top_k * len(rag_queries)
+            )
+
+        # Authority as a tiebreaker (alpha=0.15), on the rerank score when there is one
+        if chunks:
+            chunks = apply_authority_rerank(
+                chunks, score_field="rerank_score" if self.enable_reranking else "similarity"
+            )
+        logger.info(f"✓ Final RAG context: {len(chunks)} unique historical chunks")
+        return chunks
+
+    def _get_publishers(self) -> Dict[str, Publisher]:
+        """{feed name: Publisher}, so that several feeds of one publisher count as one."""
+        with self.db.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT name, authority_score, feed_names FROM intelligence_sources "
+                    "WHERE feed_names <> '{}'"
+                )
+                return {
+                    feed: Publisher(name, float(authority))
+                    for name, authority, feeds in cur.fetchall() for feed in feeds
+                }
+
+    def _choose_articles(self, candidates: List[Dict], live: List[Dict], config) -> List[Dict]:
+        """The live filter's articles or the balanced selection, by ``config.mode``.
+
+        The other one is computed for the comparison in the run summary. A failure of the
+        balanced selection never stops the report: the live filter's list is used.
+        """
+        try:
+            areas = balanced_areas(load_focus_areas())
+            vectors = dict(zip(areas, self.nlp.embedding_model.encode(list(areas.values()))))
+            publishers = self._get_publishers()
+            balanced = select_articles(candidates, vectors, publishers, config)
+            report_run_section(
+                f"Article selection (live: {config.mode})",
+                compare_selections(live, balanced, publishers, config.writer_articles),
+            )
+        except Exception as e:
+            report_run_warning("Article selection", f"balanced selection failed, live filter used: {e}")
+            return live
+        if config.mode == "embedding" or not balanced.articles:
+            return live
+        return balanced.articles
 
     def filter_relevant_articles(
         self,
@@ -2483,13 +2549,9 @@ Respond with JSON only:"""
         Falls back to v1 path if this raises or returns success=False.
 
         On success also returns ``system_prompt``, ``user_prompt`` and
-        ``articles_in_prompt`` (only the top _MAX_ARTICLES_IN_PROMPT the prompt
-        renders, with the exact summary excerpt) for the generation context.
+        ``articles_in_prompt`` (with the exact summary excerpt the prompt renders) for the generation context.
         """
-        from src.macro.strategic_intelligence_prompt import (
-            build_strategic_intelligence_prompt,
-            _MAX_ARTICLES_IN_PROMPT,
-        )
+        from src.macro.strategic_intelligence_prompt import build_strategic_intelligence_prompt
         from src.macro.macro_regime_persistence import get_macro_regime_persistence_singleton
 
         date_str = (target_date.strftime('%Y-%m-%d')
@@ -2530,8 +2592,7 @@ Respond with JSON only:"""
                 'user_prompt': user_prompt,
                 # adapted summaries are already capped at the 500 chars the prompt renders
                 'articles_in_prompt': _articles_in_prompt(
-                    articles[:_MAX_ARTICLES_IN_PROMPT],
-                    [a['summary'] for a in adapted_articles[:_MAX_ARTICLES_IN_PROMPT]],
+                    articles, [a['summary'] for a in adapted_articles],
                 ),
             }
         except Exception as e:
@@ -2709,19 +2770,7 @@ Respond with JSON only:"""
                     "Romania anti-corruption DNA SNA rule of law judicial reform Romanian elections political parties AUR PSD PNL",
                 ]
             else:
-                focus_areas = [
-                    "cybersecurity threats, data breaches, and critical infrastructure vulnerabilities",
-                    "geopolitical tensions and power dynamics in Indo-Pacific region (China, Taiwan, ASEAN)",
-                    "Middle East conflicts, security developments, and regional stability (Israel, Iran, Arab states)",
-                    "defense technology, military procurement, and strategic weapons systems",
-                    "global supply chain disruptions, semiconductor industry, and critical materials",
-                    "energy markets, OPEC dynamics, and transition to renewables",
-                    "European Union policy, Russia-NATO relations, and transatlantic security",
-                    "space industry developments, satellite technology, and dual-use applications",
-                    "Africa security challenges, conflicts, and great power competition",
-                    "Latin America political developments and China's influence in the region",
-                    "economic policy shifts, central bank decisions, and financial market trends"
-                ]
+                focus_areas = live_filter_areas(load_focus_areas())
 
         # Step 1: Get recent articles
         if from_time or to_time:
@@ -2752,6 +2801,10 @@ Respond with JSON only:"""
             cadence_weight_key=cadence_key,
             source_cadence_weights=src_cadence_weights,
         )
+        selection_config = None
+        if not report_type.startswith("romania-"):
+            selection_config = load_selection_config()
+            recent_articles = self._choose_articles(all_recent_articles, recent_articles, selection_config)
 
         if not recent_articles:
             logger.warning("No relevant articles found after filtering. Cannot generate report.")
@@ -2761,50 +2814,10 @@ Respond with JSON only:"""
                 'timestamp': datetime.now().isoformat()
             }
 
-        # Step 2: Get RAG context
-        logger.info(f"\n[STEP 2] Retrieving historical context via RAG...")
-
-        # Auto-generate RAG queries from focus areas if not provided
-        if rag_queries is None:
-            rag_queries = focus_areas
-
-        # Step 2a: Expand queries (if enabled)
-        expanded_queries = self.expand_rag_queries(rag_queries)
-
-        # Step 2b: Execute RAG searches
-        all_rag_results = []
-        # Increase top_k if reranking is enabled (cast wider net)
-        search_top_k = rag_top_k * 2 if self.enable_reranking else rag_top_k
-
-        for query in expanded_queries:
-            results = self.get_rag_context(query, top_k=search_top_k)
-            all_rag_results.extend(results)
-
-        logger.info(f"✓ Retrieved {len(all_rag_results)} total chunks from RAG")
-
-        # Step 2c: Advanced deduplication (ID + similarity)
-        unique_rag_results = self.deduplicate_chunks_advanced(all_rag_results)
-
-        # Step 2d: Reranking (if enabled)
-        if self.enable_reranking and unique_rag_results and rag_queries:
-            # Rerank using the original (first) query
-            primary_query = rag_queries[0]
-            unique_rag_results = self._rerank_chunks(
-                query=primary_query,
-                chunks=unique_rag_results,
-                top_k=self.reranking_top_k * len(rag_queries)  # Scale by number of queries
-            )
-
-        # Step 2e: Authority-weighted re-ranking (alpha=0.15 — tiebreaker, non dominant)
-        # Uses rerank_score when cross-encoder ran, similarity otherwise.
-        # Min-max normalization handles cross-encoder logits (can be negative).
-        if unique_rag_results:
-            authority_score_field = "rerank_score" if self.enable_reranking else "similarity"
-            unique_rag_results = apply_authority_rerank(
-                unique_rag_results, score_field=authority_score_field
-            )
-
-        logger.info(f"✓ Final RAG context: {len(unique_rag_results)} unique historical chunks")
+        # Step 2: historical context is retrieved only by the paths that give it to the
+        # writer (Romania and the v1 fallback); the v2 prompt has no history section.
+        unique_rag_results: List[Dict] = []
+        rag_queries = rag_queries or focus_areas
 
         # Step 2.5: Fetch narrative storyline context
         logger.info(f"\n[STEP 2.5] Fetching narrative storyline context...")
@@ -2835,6 +2848,7 @@ Use them to:
 
         # ── Romania Vertical Report Path ────────────────────────────────────
         if report_type.startswith("romania-"):
+            unique_rag_results = self._retrieve_history(rag_queries, rag_top_k)
             return self._generate_romania_report(RomaniaReportContext(
                 report_type=report_type,
                 recent_articles=recent_articles,
@@ -2848,9 +2862,10 @@ Use them to:
         if use_strategic_v2:
             logger.info("\n[STEP 3/4] Generating strategic intelligence report (v2)...")
             dq_flags = _build_data_quality_flags(phase3_data.get('metadata', {}))
+            writer_articles = recent_articles[:selection_config.writer_articles]
             strategic_result = self._generate_strategic_report(
                 macro_analysis_json=macro_v2_result['result'],
-                articles=recent_articles,
+                articles=writer_articles,
                 storylines_xml=narrative_xml,
                 target_date=today,
                 data_quality_flags=dq_flags,
@@ -2858,6 +2873,8 @@ Use them to:
             )
             if strategic_result.get('success'):
                 report_text = strategic_result['report_text']
+                # From here on the report's articles are the ones the writer read
+                recent_articles = writer_articles
                 generation_context = {
                     'writer_path': 'v2',
                     'system_prompt': strategic_result['system_prompt'],
@@ -2882,6 +2899,7 @@ Use them to:
             # ── v1 fallback: original 5-section prompt ───────────────────────
             # Step 3: Format context for LLM
             logger.info(f"\n[STEP 3] Preparing prompt for LLM (v1)...")
+            unique_rag_results = self._retrieve_history(rag_queries, rag_top_k)
 
             recent_articles_text = self.format_recent_articles(recent_articles)
             rag_context_text = self.format_rag_context(unique_rag_results)

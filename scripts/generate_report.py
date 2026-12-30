@@ -21,6 +21,7 @@ load_dotenv()
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from src.llm.article_selection import live_filter_areas, load_focus_areas
 from src.llm.report_generator import ReportGenerator
 from src.utils.logger import get_logger
 
@@ -171,16 +172,8 @@ def main():
         logger.error(f"Failed to initialize report generator: {e}")
         return 1
 
-    # Define focus areas — load from verticals.yaml for vertical report types
-    _GLOBAL_FOCUS_AREAS = [
-        "cybersecurity threats, state-sponsored cyber attacks, ransomware campaigns, and critical infrastructure vulnerabilities",
-        "breakthroughs in artificial intelligence, semiconductor supply chain shifts, and dual-use technology regulations",
-        "escalation of military conflicts, diplomatic ruptures, and changing alliances in NATO, Russia, China, and Middle East",
-        "territorial control changes, strategic military movements, maritime security in choke points, and border disputes",
-        "global economic impact of sanctions, energy market volatility, and trade protectionism policies",
-    ]
-
-    focus_areas = _GLOBAL_FOCUS_AREAS
+    # Focus areas: config/focus_areas.yaml, or verticals.yaml for vertical report types
+    focus_areas = live_filter_areas(load_focus_areas())
     if args.report_type.startswith("romania-"):
         _verticals_path = Path(__file__).parent.parent / "config" / "verticals.yaml"
         try:

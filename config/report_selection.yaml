@@ -1,0 +1,12 @@
+# How the global daily report chooses its articles (src/llm/article_selection.py).
+mode: embedding            # embedding = live filter; balanced = room for every area. Switch only with the user's approval
+writer_articles: 30        # articles in the writer's prompt, the first N of the selection
+max_articles: 100
+max_publisher_share: 0.20  # no publisher above this share of what the writer reads
+area_reserve: 2            # places every area gets first, if it has relevant articles; the rest go by score
+min_area_similarity: 0.25
+coverage_similarity: 0.60  # two articles this close are about the same event
+weights:
+  coverage: 0.06           # per other publisher on the same event, at most 4 counted
+  authority: 0.02          # per point above or below 3.5
+  short_text: 0.05         # subtracted under 600 characters
