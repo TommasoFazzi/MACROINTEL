@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import HoverLink from '@/components/ui/HoverLink';
 import Row from '@/components/ui/Row';
 import { developmentName, shorten, splitFirstSentence, type Briefing } from '@/lib/briefing';
 import { formatDay } from '@/lib/storylines';
@@ -31,9 +31,9 @@ export default function TodayLead({ report, briefing }: { report: ReportDetail; 
           </ul>
         </>
       )}
-      <Link href={href} className="action mt-5">
+      <HoverLink href={href} className="action mt-5">
         Read the full briefing
-      </Link>
+      </HoverLink>
     </section>
   );
 }

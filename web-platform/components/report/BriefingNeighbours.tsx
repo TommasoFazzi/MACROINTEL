@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import HoverLink from '@/components/ui/HoverLink';
 import { useReportsBetween } from '@/hooks/useDashboard';
 import { shiftDay } from '@/lib/reports';
 import { formatDay } from '@/lib/storylines';
@@ -27,14 +27,14 @@ export function DayStepper({ before, after }: Neighbours) {
   return (
     <nav aria-label="Other briefings" className="flex gap-2">
       {before && (
-        <Link href={`/dashboard/report/${before.id}`} className={link} title={before.title ?? undefined}>
+        <HoverLink href={`/dashboard/report/${before.id}`} className={link} title={before.title ?? undefined}>
           <span aria-hidden>‹</span> {formatDay(before.report_date, 'short')}
-        </Link>
+        </HoverLink>
       )}
       {after && (
-        <Link href={`/dashboard/report/${after.id}`} className={link} title={after.title ?? undefined}>
+        <HoverLink href={`/dashboard/report/${after.id}`} className={link} title={after.title ?? undefined}>
           {formatDay(after.report_date, 'short')} <span aria-hidden>›</span>
-        </Link>
+        </HoverLink>
       )}
     </nav>
   );
@@ -51,7 +51,7 @@ export function KeepReading({ before, after }: Neighbours) {
       ].map(
         ({ item, label }) =>
           item && (
-            <Link
+            <HoverLink
               key={label}
               href={`/dashboard/report/${item.id}`}
               className={`group rounded-xl bg-panel p-5 transition-colors duration-fast hover:bg-panel-raised ${
@@ -62,7 +62,7 @@ export function KeepReading({ before, after }: Neighbours) {
                 {label}, {formatDay(item.report_date)}
               </span>
               <span className="mt-1 block text-lg font-bold leading-snug text-ink">{item.title || 'Untitled briefing'}</span>
-            </Link>
+            </HoverLink>
           )
       )}
     </nav>

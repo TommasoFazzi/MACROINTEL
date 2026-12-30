@@ -28,6 +28,7 @@ Advanced visualization layer consuming data from `src/api/` REST endpoints. Prov
 - `app/stories/page.tsx` - Storylines map (server metadata + `StorylinesExplorer`). Address: `?theme=ID`, `?storyline=1,2,3` = path followed, in order, `&at=2` = the step being read when it is not the last (`highlight` is the older name and still works)
 - `lib/connections.ts` - Neighbours of a storyline by link strength, why two are linked, and the shortest chain between two
 - `lib/reports.ts` - Report type names and calendar arithmetic (UTC)
+- `lib/fonts.ts`, `lib/landing/fonts.ts`, `lib/editorialFont.ts` - Fonts of the app, of the public pages and of long texts. Files in `fonts/` (`extended.css` holds accented and Cyrillic letters); do not use `next/font/google`, a build must not depend on Google
 - `lib/briefing.ts` - Turns a report into `developments`, `tracked` storylines and other `sections` (`readBriefing`), and prepares pipeline markdown for reading (`readableMarkdown`: numbered links for `[Article N]`, dated links for `[Briefing DATE]` / `[Weekly DATE]`)
 - `lib/storylines.ts` - Plain-language reading of storyline fields: themes, days, summary points, search
 - `lib/oracleQuestions.ts` - What Oracle can answer, for its opening screen and guide
@@ -121,6 +122,7 @@ Chrome delle route applicative — sostituisce l'intestazione della landing su *
 - `Row.tsx` — the one clickable row: link, external link or button
 - `Emphasis.tsx` — text with its key figures in bold
 - `Mark.tsx` — the brand mark
+- `HoverLink.tsx` — link that prepares its page on hover or focus instead of on sight; use it instead of `next/link` to keep requests low
 - `Copy.tsx` — markdown written by the pipeline or Oracle, styled by `.copy`
 - `Dialog.tsx` — modal or side panel on the native `<dialog>` (focus and Escape handled by the browser)
 - `Skeleton`

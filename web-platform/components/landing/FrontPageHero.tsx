@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import HoverLink from '@/components/ui/HoverLink';
 import type { FrontPage } from '@/lib/landing/frontPage';
 import { FEED_COUNT } from '@/lib/constants';
 import { plural } from '@/lib/landing/text';
@@ -39,9 +39,9 @@ export default function FrontPageHero({ page, today }: { page: FrontPage; today:
               open. Storylines stay open while news keeps arriving, and you can ask the archive questions. Free, no account.
             </p>
             <div className={s.actions}>
-              <Link className={s.button} href={daily ? `/dashboard/report/${daily.id}` : '/dashboard'}>
+              <HoverLink className={s.button} href={daily ? `/dashboard/report/${daily.id}` : '/dashboard'}>
                 {daily ? `Read ${today ? 'today’s' : 'the latest'} briefing` : 'Open the app'}
-              </Link>
+              </HoverLink>
               <a className={s.link} href={page.scene ? '#how' : '#sources'}>How it works</a>
             </div>
           </div>

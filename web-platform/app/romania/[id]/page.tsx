@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { Calendar, ArrowLeft, Globe } from 'lucide-react';
 import { AppShell } from '@/components/shell';
-import { editorialSerif } from '@/lib/fonts';
+import { editorialSerif } from '@/lib/editorialFont';
 import { MarkdownContent } from '@/components/ui/MarkdownContent';
 
 const BASE = process.env.INTELLIGENCE_API_URL || 'http://localhost:8000';

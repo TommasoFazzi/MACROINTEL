@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import Link from 'next/link';
+import HoverLink from '@/components/ui/HoverLink';
 import { AppShell } from '@/components/shell';
 import WaitlistInline from '@/components/insights/WaitlistInline';
 import Copy from '@/components/ui/Copy';
@@ -112,9 +112,9 @@ export default async function InsightPage({
 
       <main className="mx-auto max-w-3xl px-4 pb-16 pt-6 md:px-8">
         <nav aria-label="Where you are" className="flex gap-2.5 text-[0.9375rem] text-fg-muted">
-          <Link href="/insights" className="font-medium text-primary underline-offset-4 hover:underline">
+          <HoverLink href="/insights" className="font-medium text-primary underline-offset-4 hover:underline">
             Public briefings
-          </Link>
+          </HoverLink>
           <span aria-hidden>/</span>
           <span aria-current="page">{formatDay(insight.published_at)}</span>
         </nav>
@@ -138,9 +138,9 @@ export default async function InsightPage({
         )}
         <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-8">
           <p>Looking for the latest news?</p>
-          <Link href="/dashboard" className="action action-quiet">
+          <HoverLink href="/dashboard" className="action action-quiet">
             Open today&apos;s briefing
-          </Link>
+          </HoverLink>
         </div>
       </main>
     </AppShell>

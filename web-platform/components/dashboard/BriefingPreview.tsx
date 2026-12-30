@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import HoverLink from '@/components/ui/HoverLink';
 import { useMemo } from 'react';
 import Row from '@/components/ui/Row';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -44,9 +44,9 @@ export default function BriefingPreview({ item }: { item: ReportListItem }) {
           ))}
         </div>
       )}
-      <Link href={href} className="action action-quiet mt-4">
+      <HoverLink href={href} className="action action-quiet mt-4">
         Read this briefing
-      </Link>
+      </HoverLink>
     </article>
   );
 }

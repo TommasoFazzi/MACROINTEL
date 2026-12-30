@@ -1,7 +1,7 @@
 'use client';
 
 import './app.css';
-import Link from 'next/link';
+import HoverLink from '@/components/ui/HoverLink';
 import { usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { Search } from 'lucide-react';
@@ -39,17 +39,17 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
       </a>
 
       <header className="sticky top-0 z-50 flex h-[var(--bar-h)] items-center gap-6 bg-chrome px-4 md:px-8">
-        <Link href="/" aria-label="MACROINTEL home page" className="group flex items-center gap-2.5 font-bold tracking-[0.04em] text-ink">
+        <HoverLink href="/" aria-label="MACROINTEL home page" className="group flex items-center gap-2.5 font-bold tracking-[0.04em] text-ink">
           <Mark className="h-7 w-7 transition-transform duration-fast group-hover:scale-110" />
           <span>
             MACRO<span className="text-dot">INTEL</span>
           </span>
-        </Link>
+        </HoverLink>
         <nav aria-label="Main" className="hidden h-full gap-6 md:flex">
           {NAV_ITEMS.map(({ href, label }) => {
             const active = isActive(pathname, href);
             return (
-              <Link
+              <HoverLink
                 key={href}
                 href={href}
                 aria-current={active ? 'page' : undefined}
@@ -58,7 +58,7 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
                 }`}
               >
                 {label}
-              </Link>
+              </HoverLink>
             );
           })}
         </nav>
@@ -94,7 +94,7 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
         {NAV_ITEMS.map(({ href, label, Icon }) => {
           const active = isActive(pathname, href);
           return (
-            <Link
+            <HoverLink
               key={href}
               href={href}
               aria-current={active ? 'page' : undefined}
@@ -104,7 +104,7 @@ export default function AppShell({ children, fullBleed = false }: AppShellProps)
             >
               <Icon aria-hidden className={`h-5 w-5 ${active ? 'text-dot' : ''}`} strokeWidth={active ? 2.2 : 1.8} />
               {label}
-            </Link>
+            </HoverLink>
           );
         })}
       </nav>

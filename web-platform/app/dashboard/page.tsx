@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import HoverLink from '@/components/ui/HoverLink';
 import { useRouter } from 'next/navigation';
 import { useMemo } from 'react';
 import { ErrorState, ReportArchive, TodayLead, TodaySections } from '@/components/dashboard';
@@ -132,9 +132,9 @@ export default function DashboardPage() {
                 The most followed, {updatedToday ? 'updated today' : 'from the latest updates'}. In orange on the map.
               </p>
             </div>
-            <Link href="/stories" className="action action-quiet">
+            <HoverLink href="/stories" className="action action-quiet">
               Explore the map
-            </Link>
+            </HoverLink>
           </div>
           <div className="grid border-t border-line lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <div className="px-4 py-5 md:px-8">

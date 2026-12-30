@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import HoverLink from '@/components/ui/HoverLink';
 
 export default function AboutCTA() {
   return (
@@ -74,7 +74,7 @@ export default function AboutCTA() {
           Access the full platform — dashboard, intelligence map, narrative graph, Oracle AI, and daily briefings. No account needed.
         </p>
         <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-          <Link
+          <HoverLink
             className="btn-primary orange-glow"
             href="https://macrointel.net/dashboard"
             style={{ padding: '14px 28px', fontSize: 15 }}
@@ -83,14 +83,14 @@ export default function AboutCTA() {
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M5 12h14M12 5l7 7-7 7" />
             </svg>
-          </Link>
-          <Link
+          </HoverLink>
+          <HoverLink
             className="btn-ghost"
             href="https://macrointel.net/oracle"
             style={{ padding: '14px 28px', fontSize: 15 }}
           >
             Try Oracle AI
-          </Link>
+          </HoverLink>
         </div>
       </div>
     </section>

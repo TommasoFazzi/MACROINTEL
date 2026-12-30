@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import HoverLink from '@/components/ui/HoverLink';
 import { use, useCallback, useMemo } from 'react';
 import { ErrorState } from '@/components/dashboard';
 import { DayStepper, KeepReading, useNeighbours } from '@/components/report/BriefingNeighbours';
@@ -98,13 +98,13 @@ function BriefingView({ report }: { report: ReportDetail }) {
         <main className="mx-auto max-w-[78rem] px-4 pb-16 pt-6 md:px-8">
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
             <nav aria-label="Where you are" className="flex gap-2.5 text-[0.9375rem] text-fg-muted">
-              <Link href="/dashboard" className="font-medium text-primary underline-offset-4 hover:underline">
+              <HoverLink href="/dashboard" className="font-medium text-primary underline-offset-4 hover:underline">
                 Today
-              </Link>
+              </HoverLink>
               <span aria-hidden>/</span>
-              <Link href="/dashboard#briefings" className="font-medium text-primary underline-offset-4 hover:underline">
+              <HoverLink href="/dashboard#briefings" className="font-medium text-primary underline-offset-4 hover:underline">
                 Briefings
-              </Link>
+              </HoverLink>
               <span aria-hidden>/</span>
               <span aria-current="page">{type}</span>
             </nav>
