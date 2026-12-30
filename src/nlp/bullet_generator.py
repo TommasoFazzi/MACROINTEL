@@ -1,9 +1,8 @@
 """
 AI-powered bullet point generator for articles.
 
-Uses T5 (Gemini 2.5 Flash-Lite) via LLMFactory to generate 3 concise bullet
-points summarizing the key facts of an article, similar to Bloomberg Terminal's
-AI summaries.
+Uses T5 (Gemini 2.5 Flash-Lite) via LLMFactory to generate up to 3 English
+bullet points with the key facts of an article, for readers checking a source.
 """
 
 import json
@@ -15,18 +14,17 @@ from ..utils.logger import get_logger
 logger = get_logger(__name__)
 
 BULLET_GENERATION_PROMPT = (
-    "Sei un analista di intelligence. Genera 3 bullet points concisi in italiano "
-    "che sintetizzano i fatti chiave di questo articolo.\n\n"
-    "REGOLE:\n"
-    "- Ogni bullet deve essere 1-2 frasi massimo (15-30 parole)\n"
-    "- Concentrati su fatti oggettivi, non opinioni\n"
-    "- Ordina per importanza (più rilevante per primo)\n"
-    "- Usa linguaggio da intelligence analyst (preciso, conciso, formale)\n"
-    "- Se il testo è troppo breve o non contiene informazioni sufficienti, rispondi solo con il testo presente\n\n"
-    "FORMATO RISPOSTA: JSON array con 3 stringhe, es.:\n"
-    '["Fatto 1", "Fatto 2", "Fatto 3"]\n\n'
-    "TITOLO: {title}\n"
-    "TESTO (massimo 800 caratteri): {snippet}"
+    "Summarise this article in English in up to 3 bullet points, for readers checking a source.\n"
+    "- One sentence each, 15 to 30 words, most important first.\n"
+    "- Use only facts in the text below. Do not add background.\n"
+    "- When a claim comes from a party to the conflict, say who makes it.\n"
+    "- Keep who does what to whom exactly as in the text. If a sentence is unclear, leave it out.\n"
+    "- For quotes, report the speaker's reasoning in the same order: who acts, on whom, and to what end.\n"
+    "- Translate if the article is in another language. Keep names and figures exact.\n"
+    "- If the text supports fewer than 3 points, return fewer.\n"
+    "Answer with a JSON array of strings only.\n"
+    "TITLE: {title}\n"
+    "TEXT: {snippet}"
 )
 
 # Rate limit between LLM calls (seconds)
@@ -79,7 +77,7 @@ def _parse_bullets(response: str) -> Optional[List[str]]:
 
 
 class BulletGenerator:
-    """Generates 3 bullet point summaries for articles using T5 (Gemini 2.5 Flash-Lite)."""
+    """Generates up to 3 English bullet points for articles using T5 (Gemini 2.5 Flash-Lite)."""
 
     def __init__(self):
         from ..llm.llm_factory import LLMFactory
@@ -88,13 +86,13 @@ class BulletGenerator:
 
     def generate_bullets(self, article: Dict) -> Optional[List[str]]:
         """
-        Generate 3 bullet point summaries for a single article.
+        Generate up to 3 bullet points for a single article.
 
         Args:
             article: Article dict with 'title' and either 'full_content' or 'summary'
 
         Returns:
-            List of 3 bullet point strings, or None if generation failed
+            List of 1-3 bullet point strings, or None if generation failed
         """
         title = article.get('title', 'Unknown')
 
@@ -122,7 +120,7 @@ class BulletGenerator:
             response = self._llm.generate(
                 prompt,
                 max_tokens=300,
-                temperature=0.3,
+                temperature=0,
                 json_mode=True,
             )
 

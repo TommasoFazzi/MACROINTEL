@@ -335,6 +335,7 @@ Return ONLY a valid JSON object with EXACTLY these fields and types:
 }
 CRITICAL: "drivers" MUST be a JSON array of strings, never a single string.
 CRITICAL: "macro_narrative" MUST be a top-level field, NOT nested inside "risk_regime".
+CRITICAL: "macro_narrative" is read by the public. Do not use: kinetic, stealth stimulus, gamma squeeze, vol-targeting, capitulation, mean-reversion, violent, massive, historic. Do not write codes such as P30:7° or MA30d in it: write "near its 30-day low" or "near its 30-day high", and leave out values in the middle.
 CRITICAL: "macro_state_narrative" MUST be 150-200 words with explicit probability language.
 CRITICAL: Each supply_chain_signals item MUST include a "signal" field with the description text.
 CRITICAL: asset_state_map includes ONLY indicators with materiality >= notable.

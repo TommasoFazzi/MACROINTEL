@@ -67,8 +67,8 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
-def _name_community(cid: int, nodes_in_community: list, conn) -> str | None:
-    """Call Gemini to generate a 2-4 word macro-theme label for a community.
+def _name_community(cid: int, nodes_in_community: list, conn, used_names: tuple = ()) -> str | None:
+    """Call Gemini to generate a 2-5 word section label for a community, avoiding `used_names`.
 
     Returns the name string, or None if Gemini is unavailable or the call fails.
     """
@@ -89,23 +89,27 @@ def _name_community(cid: int, nodes_in_community: list, conn) -> str | None:
 
         headlines_text = "\n".join(f"- {t}" for t in titles)
         prompt = (
-            "You are an expert Geopolitical Analyst. I will give you a list of news headlines "
-            "that form a specific intelligence cluster.\n"
-            "Your task is to give a short, overarching name to this cluster.\n"
-            "Rule 1: The name must be in English.\n"
-            "Rule 2: It must be extremely concise (2 to 4 words maximum).\n"
-            "Rule 3: Use a professional geopolitical/macro-economic tone "
-            "(e.g., 'Gulf Energy Crisis', 'Red Sea Maritime Threats', 'Sino-US Tech War').\n"
-            "Rule 4: Return ONLY the short name, nothing else. No markdown, no quotes.\n\n"
-            f"Headlines in this cluster:\n{headlines_text}"
+            "You write section labels for a public news site. Below are headlines of related news "
+            "storylines. Name the subject they share.\n"
+            "- English, 2 to 5 words, capital letter only on the first word and on proper names.\n"
+            "- Name the places or the subject, as a newspaper section would. Good: 'Russia and Ukraine', "
+            "'Oil and gas markets', 'Cyberattacks and AI security'.\n"
+            "- No dramatic or abstract words: gambit, strain, pressure, volatility, tensions, "
+            "instability, shifts, gridlock.\n"
+            "- Never use 'news'. If the subject is generic, add the main places: 'Defence spending in "
+            "Europe and Asia', not 'Military and defense news'.\n"
+            "- If the headlines cover several subjects, name the one most of them share.\n"
+            f"- Do not repeat a name already used: {', '.join(used_names) or 'none yet'}.\n"
+            "Return only the label.\n\n"
+            f"Headlines:\n{headlines_text}"
         )
         result = _llm_model.generate(
             prompt,
-            max_tokens=20,
+            max_tokens=30,
             temperature=0.2,
         )
-        # Strip stray markdown (quotes, asterisks, etc.)
-        name = re.sub(r'[*`"\'#]', '', result).strip()[:80]
+        # Stray markdown and quotes only at the two ends: apostrophes inside a name stay
+        name = result.strip().strip('*`"\'#').strip()[:80]
         return name if name else None
 
     except Exception as e:

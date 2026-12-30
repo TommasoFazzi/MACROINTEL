@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.storage.database import DatabaseManager
 from src.llm.report_generator import ReportGenerator
+from src.macro.strategic_intelligence_prompt import PLAIN_STYLE_RULE
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -160,6 +161,19 @@ REPORT STRUCTURE:
    - What are the key decisions expected?
    - Where should attention be focused?
 
+CITATIONS:
+- End every concrete event with the briefing it comes from: [Briefing YYYY-MM-DD]. This holds in every
+  section, the first one included.
+- Put one date in each pair of brackets; for two briefings, write two markers side by side.
+- Use only the dates of the briefings listed below. If you cannot tell which one it comes from,
+  leave the event out.
+- Put markers only on concrete events, not on general statements or forecasts. Use at most two
+  per sentence.
+- Say that something lasted the whole week only if every briefing below supports it.
+
+FORMAT:
+- Write every section title as a level-2 heading, for example: "## 1. THE BIG PICTURE".
+
 STYLE:
 - Concise, direct, analytical
 - Use numbered bullet points
@@ -184,7 +198,7 @@ STYLE:
         status_indicator = "✓ Approved" if status == 'approved' else f"({status})"
 
         context_parts.append(
-            f"=== REPORT {date_str.upper()} {status_indicator} ===\n{content}\n"
+            f"=== REPORT {date_str.upper()} [Briefing {date_obj.isoformat()}] {status_indicator} ===\n{content}\n"
         )
 
     context = "\n".join(context_parts)
@@ -199,7 +213,7 @@ WEEKLY METADATA:
 """
 
     # Build final prompt
-    prompt_parts = [system_prompt, meta_summary]
+    prompt_parts = [system_prompt, PLAIN_STYLE_RULE, meta_summary]
 
     # Add historical context if provided (BEFORE weekly reports)
     if rag_context:

@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.storage.database import DatabaseManager
 from src.llm.report_generator import ReportGenerator
+from src.macro.strategic_intelligence_prompt import PLAIN_STYLE_RULE
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -158,6 +159,19 @@ REPORT STRUCTURE:
    - Identified systemic risks
    - Strategic opportunities
 
+CITATIONS:
+- End every concrete event with the briefing it comes from: [Weekly YYYY-MM-DD]. This holds in every
+  section, the first one included.
+- Put one date in each pair of brackets; for two briefings, write two markers side by side.
+- Use only the dates of the briefings listed below. If you cannot tell which one it comes from,
+  leave the event out.
+- Put markers only on concrete events, not on general statements or forecasts. Use at most two
+  per sentence.
+- Say that something lasted the whole period only if every briefing below supports it.
+
+FORMAT:
+- Write every section title as a level-2 heading, for example: "## 1. EXECUTIVE SUMMARY".
+
 STYLE:
 - Strategic, not tactical
 - Focus on TEMPORAL EVOLUTION of trends
@@ -187,7 +201,7 @@ STYLE:
             period_str = f" [{date_range.get('start', '')} → {date_range.get('end', '')}]"
 
         context_parts.append(
-            f"=== {week_label}: {date_obj.strftime('%d %B %Y')}{period_str} {status_indicator} ===\n{content}\n"
+            f"=== {week_label}: {date_obj.strftime('%d %B %Y')}{period_str} [Weekly {date_obj.isoformat()}] {status_indicator} ===\n{content}\n"
         )
 
     context = "\n".join(context_parts)
@@ -204,6 +218,7 @@ PERIOD METADATA:
     # Build final prompt
     prompt_parts = [
         system_prompt,
+        PLAIN_STYLE_RULE,
         meta_summary,
         "\n" + "=" * 80,
         "WEEKLY INTELLIGENCE BRIEFINGS FOR THE PERIOD:",

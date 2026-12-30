@@ -306,6 +306,32 @@ class RomaniaReportContext:
     report_date: str
 
 
+def _split_mixed_markers(report_text: str) -> str:
+    """'[Article 5, 6, Storyline 4]' -> '[Article 5, 6] [Storyline 4]'.
+
+    The prompt forbids the mixed form, but the writer still uses it now and then, and the citation
+    verifier would skip those claims.
+    """
+    return re.sub(
+        r"\[(?:Article|Storyline)s? [\d, ]+(?:, ?(?:Article|Storyline)s? [\d, ]+)+\]",
+        lambda m: re.sub(r", ?(?=Article|Storyline)", "] [", m.group(0)),
+        report_text,
+    )
+
+
+def _lead_sentence(report_text: str) -> str:
+    """First sentence of the Executive Summary without citation markers ("" if absent).
+
+    The prompt makes it state the day's main event, so the headline cannot join two stories.
+    """
+    match = re.search(r"^## Executive Summary\s+(.+)", report_text or "", re.MULTILINE)
+    if not match:
+        return ""
+    paragraph = re.sub(r"\s*\[[^\]]*\]", "", match.group(1)).replace("**", "").strip()
+    # A lowercase letter, digit or bracket before the full stop: "U.S." does not end a sentence.
+    return re.split(r"(?<=[a-z0-9)%][.!?])\s+(?=[A-Z])", paragraph, maxsplit=1)[0]
+
+
 class ReportGenerator:
     """
     Generates intelligence reports using LLM with RAG context.
@@ -2579,12 +2605,12 @@ Respond with JSON only:"""
         )
 
         try:
-            report_text = self._reasoning_model.generate(
+            report_text = _split_mixed_markers(self._reasoning_model.generate(
                 user_prompt,
                 system=system_prompt,
                 temperature=0.35,
                 max_tokens=8192,
-            )
+            ))
             return {
                 'success': True,
                 'report_text': report_text,
@@ -2606,13 +2632,13 @@ Respond with JSON only:"""
         prompt = (
             "You are an intelligence editor writing a headline for a daily geopolitical briefing.\n"
             f"Date: {report_date}\n"
-            f"Full report content:\n{bluf}\n\n"
-            "Task: Write a headline of maximum 80 characters that captures the MOST SPECIFIC event or development "
-            "in the excerpt — name actual countries, leaders, organizations, or conflicts involved.\n"
-            "AVOID generic phrases like 'Global Instability', 'Cyberwar', 'AI Race', 'Shifting Alliances', "
-            "'Geopolitical Tensions' unless paired with a specific named actor.\n"
-            "Good examples: 'Iran Strikes US Bases in Iraq; Israel Expands Ground Operations' or "
-            "'China Sanctions EU Officials Over Taiwan; NATO Activates Article 4'\n"
+            f"Report text:\n{bluf}\n\n"
+            "Task: Write ONE headline of maximum 80 characters about the single most important event: "
+            "subject, verb, object. It must read as one correct English sentence. If the text reports a "
+            "second fact, a reaction or an approval, leave it out.\n"
+            "Bad: 'Israel Kills Commander Trump Approves' (two facts). "
+            "Good: 'Israel Kills Hezbollah Chief of Staff'\n"
+            "Good examples: 'US Strikes Drone Sites in Cuba', 'Iran Mines the Strait of Hormuz'\n"
             "Return ONLY the headline. No quotes, no trailing punctuation, no prefix."
         )
         try:
@@ -3065,7 +3091,7 @@ Se fonti di tier diverso riportano posizioni divergenti sullo stesso evento, seg
 
         # Step 6: Compile results
         # Generate a descriptive title for the report (non-critical, falls back to "")
-        bluf = self._extract_bluf_from_text(report_text)
+        bluf = _lead_sentence(report_text) or self._extract_bluf_from_text(report_text)
         report_title = self._generate_report_title(report_date, focus_areas or [], bluf)
 
         report = {
