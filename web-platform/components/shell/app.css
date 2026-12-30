@@ -392,6 +392,7 @@
     color: var(--ink);
   }
   .cite {
+    white-space: nowrap;
     margin-left: 0.2em;
     padding: 0.05em 0.4em;
     border-radius: 0.25rem;

@@ -140,7 +140,7 @@ function BriefingView({ report }: { report: ReportDetail }) {
               ))}
               {hasNews && <h2 className="part mt-14">What it could mean</h2>}
               {briefing.sections.map((section, i) => (
-                <TextSection key={i} id={`s${i}`} section={section} sources={report.sources} />
+                <TextSection key={i} id={`s${i}`} section={section} sources={report.sources} basedOn={report.based_on} />
               ))}
               {/\bP30\b/.test(report.content.full_text) && (
                 <p className="context mt-6 max-w-[68ch] text-[0.9375rem]">

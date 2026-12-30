@@ -185,7 +185,9 @@ function parseMacroDashboard(markdown: string): { macro: MacroDashboard | null; 
 // ── Section Parser ─────────────────────────────────────────────────────
 
 function parseSections(markdown: string): { sections: ReportSection[]; toc: TOCEntry[] } {
-  const lines = markdown.split('\n');
+  // Some reports write their section titles as "**1. THE BIG PICTURE**" instead of headings.
+  const hasHeadings = /^#{2,3}\s/m.test(markdown);
+  const lines = (hasHeadings ? markdown : markdown.replace(/^\*\*(\d+\.\s.+?)\*\*\s*$/gm, '## $1')).split('\n');
   const sections: ReportSection[] = [];
   const toc: TOCEntry[] = [];
 
@@ -261,6 +263,11 @@ function parseSections(markdown: string): { sections: ReportSection[]; toc: TOCE
   }
   if (currentH2) {
     sections.push(currentH2);
+  }
+
+  // Titles in a form not known here: the whole text is better than an empty page.
+  if (sections.length === 0 && markdown.trim()) {
+    sections.push({ id: 'full-text', title: 'Full text', level: 2, content: markdown.trim(), children: [] });
   }
 
   return { sections, toc };
