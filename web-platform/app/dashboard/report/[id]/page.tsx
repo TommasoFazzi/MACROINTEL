@@ -6,6 +6,7 @@ import { ErrorState } from '@/components/dashboard';
 import { DayStepper, KeepReading, useNeighbours } from '@/components/report/BriefingNeighbours';
 import CompareBriefing from '@/components/report/CompareBriefing';
 import MarketStrip from '@/components/report/MarketStrip';
+import { basisOf, BasedOn } from '@/components/report/BasedOn';
 import { CitedArticles, DevelopmentArticle, TextSection, TrackedStorylines } from '@/components/report/ReportSections';
 import { AppShell } from '@/components/shell';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -23,7 +24,7 @@ interface IndexGroup {
   entries: Array<{ id: string; label: string }>;
 }
 
-function indexOf(briefing: Briefing, citedCount: number): IndexGroup[] {
+function indexOf(briefing: Briefing, citedCount: number, hasBasis: boolean): IndexGroup[] {
   const groups: IndexGroup[] = [];
   for (const d of briefing.developments) {
     if (groups.at(-1)?.title !== d.topic) groups.push({ title: d.topic, entries: [] });
@@ -33,6 +34,7 @@ function indexOf(briefing: Briefing, citedCount: number): IndexGroup[] {
     ...briefing.sections.map((s, i) => ({ id: `s${i}`, label: cleanTitle(s.title) })),
     ...(briefing.tracked.length ? [{ id: 'storylines', label: 'Storylines to follow' }] : []),
     ...(citedCount ? [{ id: 'sources', label: 'Articles cited' }] : []),
+    ...(hasBasis ? [{ id: 'basis', label: 'Briefings behind it' }] : []),
     { id: 'compare', label: 'Compare' },
   ];
   groups.push({ title: briefing.developments.length ? 'What it could mean' : 'In this briefing', entries: rest });
@@ -102,7 +104,7 @@ function BriefingIndex({ groups }: { groups: IndexGroup[] }) {
 function BriefingView({ report }: { report: ReportDetail }) {
   const briefing = useMemo(() => readBriefing(report), [report]);
   const cited = useMemo(() => citedArticles(report), [report]);
-  const groups = useMemo(() => indexOf(briefing, cited.length), [briefing, cited]);
+  const groups = useMemo(() => indexOf(briefing, cited.length, report.based_on.length > 0), [briefing, cited, report]);
   const { graph } = useGraphNetwork();
   const byTitle = useMemo(() => new Map(graph?.nodes.map((n) => [n.title.toLowerCase(), n])), [graph]);
   const storylineByTitle = useCallback((title: string) => byTitle.get(title.toLowerCase()), [byTitle]);
@@ -142,6 +144,7 @@ function BriefingView({ report }: { report: ReportDetail }) {
               <p className="text-fg-muted">
                 <time dateTime={report.report_date}>{formatDay(report.report_date, 'long')}</time>
                 {cited.length > 0 && `, ${plural(cited.length, 'article')} cited`}
+                {report.based_on.length > 0 && `, built on ${basisOf(report.based_on)}`}
               </p>
               <h1 className="page-title mt-2">{report.content.title || `${type} briefing`}</h1>
             </div>
@@ -174,9 +177,10 @@ function BriefingView({ report }: { report: ReportDetail }) {
                 <TrackedStorylines id="storylines" tracked={briefing.tracked} storylineByTitle={storylineByTitle} />
               )}
               <CitedArticles id="sources" articles={cited} />
+              <BasedOn id="basis" reports={report.based_on} />
               <CompareBriefing id="compare" report={report} />
               <KeepReading {...neighbours} />
-              <p className="mt-9 text-sm text-fg-muted">Written automatically. Check the cited articles before you rely on a figure.</p>
+              <p className="mt-9 text-sm text-fg-muted">Written automatically. Check the {report.based_on.length > 0 ? 'briefings above and their articles' : 'cited articles'} before you rely on a figure.</p>
             </div>
           </div>
         </main>

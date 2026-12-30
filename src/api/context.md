@@ -32,7 +32,7 @@ Key database objects consumed:
 | `routers/stories.py` | Storyline and graph router (~525 lines). Exposes the force-graph network (nodes from `v_active_storylines`, edges from `v_storyline_graph`, cached 1h), **community listing** (Louvain communities with key entities), a paginated storyline list (default: `emerging` + `active` only), and a storyline detail endpoint with related storylines (via `storyline_edges`, traversed in both directions) and the 10 most recent linked articles. Filters isolated nodes (0 edges) from the graph endpoint. Handles `key_entities` JSON parsing defensively. **The graph response is bounded** (`GraphView` enum + `MAX_NODES_DEFAULT`/`MAX_EDGES_DEFAULT`): nodes are selected first by momentum, then only edges *between selected nodes* are read. |
 | `schemas/common.py` | Generic `APIResponse[T]` wrapper (success, data, error, generated_at) and `PaginationMeta` with a `calculate()` class method. |
 | `schemas/dashboard.py` | Pydantic models for the dashboard endpoint: `OverviewStats`, `DateRange`, `SourceCount`, `ArticleStats`, `EntityMention`, `EntityStats`, `QualityStats`, `DashboardStats`. |
-| `schemas/reports.py` | Pydantic models for reports: `ReportSource`, `ReportFeedback`, `ReportListItem`, `ReportSection`, `ReportContent`, `ReportMetadata`, `ReportDetail`, `ReportFilters`. Also defines `Literal` type aliases `ReportStatus`, `ReportType`, `Category`. |
+| `schemas/reports.py` | Pydantic models for reports: `ReportSource`, `ReportFeedback`, `ReportListItem`, `ReportSection`, `ReportContent`, `ReportMetadata`, `BaseReport`, `ReportDetail`, `ReportFilters`. Also defines `Literal` type aliases `ReportStatus`, `ReportType`, `Category`. |
 | `schemas/stories.py` | Pydantic models for storyline graph: `StorylineNode`, `StorylineEdge`, `GraphStats`, `GraphNetwork`, `RelatedStoryline`, `LinkedArticle`, `StorylineDetail`. |
 
 ## Endpoints
@@ -48,7 +48,7 @@ Key database objects consumed:
 | POST | `/api/v1/map/cache/invalidate` | routers/map.py | Invalidate map entity cache (called by refresh_map_data.py after pipeline) | Yes |
 | GET | `/api/v1/dashboard/stats` | routers/dashboard.py | Aggregated dashboard statistics (overview, articles, entities, quality) | Yes |
 | GET | `/api/v1/reports` | routers/reports.py | Paginated report list; query params: `page`, `per_page`, `status`, `report_type`, `date_from`, `date_to`. **Always excludes `report_type LIKE 'romania-%'`** — Romania reports are served at `/api/v1/romania/briefings`. | Yes |
-| GET | `/api/v1/reports/{report_id}` | routers/reports.py | Full report detail: content, sources, feedback, metadata | Yes |
+| GET | `/api/v1/reports/{report_id}` | routers/reports.py | Full report detail: content, sources, the reports it was written from (`based_on`), feedback, metadata | Yes |
 | GET | `/api/v1/reports/compare` | routers/reports.py | **LLM-synthesized delta analysis** between two reports; query params: `ids` (comma-separated report IDs, e.g. `42,38`); returns Gemini-generated delta: new_developments, resolved_topics, trend_shifts, persistent_themes | Yes |
 | GET | `/api/v1/stories/graph` | routers/stories.py | Narrative graph (nodes + links + aggregate stats) for the storylines map; query params: `min_edge_weight` (default 0.10), `min_momentum` (optional), **`view`** (`full` default / `slim` / `browse`: everything except summaries, used by the web map), **`max_nodes`** (default+max 1000), **`max_edges`** (default+max 8000); cached 1h per full parameter combination; filters isolated nodes (0 edges). Views (`v_active_storylines`, `v_storyline_graph`) include `emerging`, `active`, **and `stabilized`** storylines (migration 017). | Yes |
 | GET | `/api/v1/stories/updates` | routers/stories.py | Articles that joined active storylines on the last UTC day with any link (`article_storylines.added_at`): `day`, distinct `total_articles`, and per storyline `new_articles`, `is_new`, `article_ids`. Read by the front page. |
@@ -107,7 +107,7 @@ Key database objects consumed:
 
 **`ReportMetadata`**: `processing_time_ms: Optional[int]`, `token_count: Optional[int]`.
 
-**`ReportDetail`**: Composes `id`, `report_date`, `report_type`, `status`, `model_used`, `content: ReportContent`, `sources: list[ReportSource]`, `feedback: list[ReportFeedback]`, `metadata: ReportMetadata`.
+**`ReportDetail`**: Composes `id`, `report_date`, `report_type`, `status`, `model_used`, `content: ReportContent`, `sources: list[ReportSource]`, `based_on: list[BaseReport]` (approved dailies behind a weekly, weeklies behind a recap; `id`, `report_date`, `report_type`, `title`), `feedback: list[ReportFeedback]`, `metadata: ReportMetadata`.
 
 **`ReportFilters`**: `status`, `report_type`, `date_from`, `date_to` — echoed back in list responses to confirm which filters were applied.
 

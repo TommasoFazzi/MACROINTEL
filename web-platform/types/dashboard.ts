@@ -79,6 +79,14 @@ export interface ReportMetadata {
   token_count: number | null;
 }
 
+/** A report that another one was written from. */
+export interface BaseReport {
+  id: number;
+  report_date: string;
+  report_type: ReportType;
+  title: string | null;
+}
+
 export interface ReportDetail {
   id: number;
   report_date: string;
@@ -87,6 +95,8 @@ export interface ReportDetail {
   model_used: string | null;
   content: ReportContent;
   sources: ReportSource[];
+  /** Dailies behind a weekly, weeklies behind a recap; oldest first. */
+  based_on: BaseReport[];
   feedback: ReportFeedback[];
   metadata: ReportMetadata;
 }

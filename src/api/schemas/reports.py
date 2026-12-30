@@ -61,6 +61,14 @@ class ReportMetadata(BaseModel):
     token_count: Optional[int] = None
 
 
+class BaseReport(BaseModel):
+    """A report that another report was written from."""
+    id: int
+    report_date: date
+    report_type: str
+    title: Optional[str] = None
+
+
 class ReportDetail(BaseModel):
     """Complete report detail response."""
     id: int
@@ -70,6 +78,9 @@ class ReportDetail(BaseModel):
     model_used: Optional[str] = None
     content: ReportContent
     sources: list[ReportSource] = Field(default_factory=list)
+    based_on: list[BaseReport] = Field(
+        default_factory=list, description="Daily reports behind a weekly, weekly reports behind a recap; oldest first"
+    )
     feedback: list[ReportFeedback] = Field(default_factory=list)
     metadata: ReportMetadata = Field(default_factory=ReportMetadata)
 

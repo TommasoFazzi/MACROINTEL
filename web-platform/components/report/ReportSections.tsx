@@ -14,7 +14,7 @@ import type { ReportSection } from '@/lib/parseReport';
 import type { ReportSource } from '@/types/dashboard';
 import type { StorylineNode } from '@/types/stories';
 
-function SourceRow({ source, className }: { source: ReportSource; className?: string }) {
+export function SourceRow({ source, className }: { source: ReportSource; className?: string }) {
   const url = webLink(source.link);
   return url ? (
     <Row href={url} title={source.title} note={siteName(url)} className={className} />

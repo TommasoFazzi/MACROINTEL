@@ -8,7 +8,7 @@ from typing import Optional
 from ..schemas.common import APIResponse, PaginationMeta
 from ..schemas.reports import (
     ReportListItem, ReportDetail, ReportFilters,
-    ReportContent, ReportSource, ReportFeedback,
+    BaseReport, ReportContent, ReportSource, ReportFeedback,
     ReportMetadata
 )
 from ...storage.database import DatabaseManager
@@ -51,6 +51,15 @@ def _source_items(sources) -> list[dict]:
     if isinstance(sources, dict):
         sources = [*sources.get('recent_articles', []), *sources.get('historical_context', [])]
     return [s for s in sources or [] if isinstance(s, dict)]
+
+
+def _base_report_ids(sources) -> list[int]:
+    """The reports a weekly (its dailies) or a recap (its weeklies) was written from."""
+    if not isinstance(sources, dict):
+        return []
+    ids = [r.get('report_id') for r in sources.get('daily_reports') or []]
+    ids += [r.get('id') for r in sources.get('weekly_reports') or []]
+    return [i for i in ids if i]
 
 
 def _bullet_list(value) -> list[str]:
@@ -313,6 +322,17 @@ async def get_report(report_id: int, api_key: str = Depends(verify_api_key)):
                 """, [[s.get('link') for s in source_items if s.get('link')]])
                 articles = {r[0]: r[1:] for r in cur.fetchall()}
 
+                base_ids = _base_report_ids(row[8])
+                base_rows = []
+                if base_ids:
+                    cur.execute("""
+                        SELECT id, report_date, report_type, metadata->>'title'
+                        FROM reports
+                        WHERE id = ANY(%s) AND status = 'approved'
+                        ORDER BY report_date, id
+                    """, [base_ids])
+                    base_rows = cur.fetchall()
+
         # Parse content (use _safe_str to handle any invalid UTF-8 sequences in stored data)
         content_text = _safe_str(row[6]) or _safe_str(row[5])
         metadata = row[7] or {}
@@ -354,6 +374,7 @@ async def get_report(report_id: int, api_key: str = Depends(verify_api_key)):
                 sections=[]
             ),
             sources=sources,
+            based_on=[BaseReport(id=r[0], report_date=r[1], report_type=r[2], title=r[3]) for r in base_rows],
             feedback=[
                 ReportFeedback(
                     section=f[0] or "general",

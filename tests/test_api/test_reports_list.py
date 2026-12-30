@@ -43,3 +43,18 @@ def test_list_leaves_out_the_reviewer(monkeypatch):
     assert item["article_count"] == 116
     assert item["executive_summary"].startswith("First meaningful line")
     assert all("human_reviewer" not in call.args[0] for call in cursor.execute.call_args_list)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "sources, expected",
+    [
+        ({"daily_reports": [{"report_id": 717}, {"report_id": 718}], "aggregated_sources": []}, [717, 718]),
+        ({"weekly_reports": [{"id": 706}, {"id": None}]}, [706]),
+        ({"recent_articles": [{"link": "https://example.com"}]}, []),
+        ([{"article_id": 3}], []),
+        (None, []),
+    ],
+)
+def test_base_reports_come_from_weekly_and_recap_sources(sources, expected):
+    assert reports_mod._base_report_ids(sources) == expected

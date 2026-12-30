@@ -48,6 +48,8 @@
 .footer > div { display: flex; flex-wrap: wrap; gap: 4px 30px; align-items: center; font-size: 15px; }
 .footer :is(a, button):not(.brand) { padding: 10px 0; border: 0; background: none; font: inherit; color: var(--quiet); text-decoration: none; cursor: pointer; }
 .footer :is(a, button):hover { color: var(--strong); }
+.footer .maker { margin-left: auto; }
+.footer a.maker:not(:hover) { color: var(--copy); }
 
 /* opening */
 .open { position: relative; overflow: hidden; background: radial-gradient(ellipse 60% 75% at 68% 48%, #0c2b5e 0, #071733 48%, var(--bg) 100%); }
@@ -197,6 +199,7 @@ button.themeName:hover, .themeName[aria-pressed=true] { background: var(--raise)
 
 @media (max-width: 900px) {
   .long, .halves, .moved > div, .areas, .edition { grid-template-columns: minmax(0, 1fr); }
+  .footer .maker { margin-left: 0; }
   .front { display: block; min-height: 0; padding-top: 14px; }
   .words { width: auto; padding-bottom: 10px; }
   .graph { position: relative; inset: auto; height: 520px; }

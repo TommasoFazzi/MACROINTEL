@@ -61,11 +61,11 @@ const plain = (markdown: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/** "1. 🚨 THE BIG PICTURE" → "The big picture". Short all-caps names (TECH aside) are acronyms. */
+/** "1. 🚨 THE BIG PICTURE" or "🚨 1. THE BIG PICTURE" → "The big picture". Short all-caps names (TECH aside) are acronyms. */
 export function cleanTitle(raw: string): string {
   const text = raw
-    .replace(/^\d+\.\s*/, '')
     .replace(/\p{Extended_Pictographic}|\uFE0F/gu, '')
+    .replace(/^\s*\d+\.\s*/, '')
     .replace(/[*_]/g, '')
     .replace(/:\s*$/, '')
     .trim();
