@@ -6,13 +6,14 @@ import { ErrorState } from '@/components/dashboard';
 import { DayStepper, KeepReading, useNeighbours } from '@/components/report/BriefingNeighbours';
 import CompareBriefing from '@/components/report/CompareBriefing';
 import MarketStrip from '@/components/report/MarketStrip';
-import { AllSources, DevelopmentArticle, TextSection, TrackedStorylines } from '@/components/report/ReportSections';
+import { CitedArticles, DevelopmentArticle, TextSection, TrackedStorylines } from '@/components/report/ReportSections';
 import { AppShell } from '@/components/shell';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useReportDetail } from '@/hooks/useDashboard';
 import { useScrollToHash } from '@/hooks/useScrollToHash';
 import { useGraphNetwork } from '@/hooks/useStories';
-import { cleanTitle, developmentName, readBriefing, shorten, splitFirstSentence, type Briefing } from '@/lib/briefing';
+import { citedArticles, cleanTitle, developmentName, readBriefing, shorten, splitFirstSentence, type Briefing } from '@/lib/briefing';
+import { plural } from '@/lib/landing/text';
 import { REPORT_TYPE_LABEL } from '@/lib/reports';
 import { formatDay } from '@/lib/storylines';
 import type { ApiError, ReportDetail } from '@/types/dashboard';
@@ -22,7 +23,7 @@ interface IndexGroup {
   entries: Array<{ id: string; label: string }>;
 }
 
-function indexOf(briefing: Briefing, sourceCount: number): IndexGroup[] {
+function indexOf(briefing: Briefing, citedCount: number): IndexGroup[] {
   const groups: IndexGroup[] = [];
   for (const d of briefing.developments) {
     if (groups.at(-1)?.title !== d.topic) groups.push({ title: d.topic, entries: [] });
@@ -31,7 +32,7 @@ function indexOf(briefing: Briefing, sourceCount: number): IndexGroup[] {
   const rest = [
     ...briefing.sections.map((s, i) => ({ id: `s${i}`, label: cleanTitle(s.title) })),
     ...(briefing.tracked.length ? [{ id: 'storylines', label: 'Storylines to follow' }] : []),
-    ...(sourceCount ? [{ id: 'sources', label: `All ${sourceCount} sources` }] : []),
+    ...(citedCount ? [{ id: 'sources', label: 'Articles cited' }] : []),
     { id: 'compare', label: 'Compare' },
   ];
   groups.push({ title: briefing.developments.length ? 'What it could mean' : 'In this briefing', entries: rest });
@@ -100,7 +101,8 @@ function BriefingIndex({ groups }: { groups: IndexGroup[] }) {
 
 function BriefingView({ report }: { report: ReportDetail }) {
   const briefing = useMemo(() => readBriefing(report), [report]);
-  const groups = useMemo(() => indexOf(briefing, report.sources.length), [briefing, report]);
+  const cited = useMemo(() => citedArticles(report), [report]);
+  const groups = useMemo(() => indexOf(briefing, cited.length), [briefing, cited]);
   const { graph } = useGraphNetwork();
   const byTitle = useMemo(() => new Map(graph?.nodes.map((n) => [n.title.toLowerCase(), n])), [graph]);
   const storylineByTitle = useCallback((title: string) => byTitle.get(title.toLowerCase()), [byTitle]);
@@ -139,7 +141,7 @@ function BriefingView({ report }: { report: ReportDetail }) {
             <div>
               <p className="text-fg-muted">
                 <time dateTime={report.report_date}>{formatDay(report.report_date, 'long')}</time>
-                {report.sources.length > 0 && `, from ${report.sources.length} sources`}
+                {cited.length > 0 && `, ${plural(cited.length, 'article')} cited`}
               </p>
               <h1 className="page-title mt-2">{report.content.title || `${type} briefing`}</h1>
             </div>
@@ -171,10 +173,10 @@ function BriefingView({ report }: { report: ReportDetail }) {
               {briefing.tracked.length > 0 && (
                 <TrackedStorylines id="storylines" tracked={briefing.tracked} storylineByTitle={storylineByTitle} />
               )}
-              <AllSources id="sources" sources={report.sources} />
+              <CitedArticles id="sources" articles={cited} />
               <CompareBriefing id="compare" report={report} />
               <KeepReading {...neighbours} />
-              <p className="mt-9 text-sm text-fg-muted">Written automatically from the sources listed above. Check them before you rely on a figure.</p>
+              <p className="mt-9 text-sm text-fg-muted">Written automatically. Check the cited articles before you rely on a figure.</p>
             </div>
           </div>
         </main>

@@ -9,6 +9,7 @@ import {
   type Development,
   type TrackedStoryline,
 } from '@/lib/briefing';
+import { plural } from '@/lib/landing/text';
 import type { ReportSection } from '@/lib/parseReport';
 import type { ReportSource } from '@/types/dashboard';
 import type { StorylineNode } from '@/types/stories';
@@ -140,9 +141,9 @@ export function TrackedStorylines({
   );
 }
 
-/** Every source behind the briefing, folded away until asked for. */
-export function AllSources({ id, sources }: { id: string; sources: ReportSource[] }) {
-  if (sources.length === 0) return null;
+/** Every article the briefing cites, folded away until asked for. */
+export function CitedArticles({ id, articles }: { id: string; articles: ReportSource[] }) {
+  if (articles.length === 0) return null;
   return (
     <details id={id} className="group border-b border-line py-7">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-lg text-2xl font-[650] text-ink transition-colors duration-instant hover:text-primary [&::-webkit-details-marker]:hidden">
@@ -150,10 +151,10 @@ export function AllSources({ id, sources }: { id: string; sources: ReportSource[
           aria-hidden
           className="h-2 w-2 rotate-45 border-r-2 border-t-2 border-fg-muted transition-transform group-open:rotate-[135deg]"
         />
-        All {sources.length} sources
+        {plural(articles.length, 'article')} cited
       </summary>
       <ul className="hits mt-2 max-w-[72ch]">
-        {sources.map((source, i) => (
+        {articles.map((source, i) => (
           <li key={i}>
             <SourceRow source={source} className="!py-2.5 text-[0.9375rem]" />
           </li>

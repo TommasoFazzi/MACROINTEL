@@ -152,6 +152,15 @@ export function readBriefing(report: ReportDetail): Briefing {
   };
 }
 
+/**
+ * The articles the text cites, in source order. The stored list is longer: it also holds
+ * articles that were selected but never given to the writer, so it must not be shown as "sources".
+ */
+export function citedArticles({ content, sources }: ReportDetail): ReportSource[] {
+  const cited = new Set(references(content.full_text).flatMap(([kind, n]) => (kind === 'article' ? [n] : [])));
+  return sources.filter((_, i) => cited.has(i + 1));
+}
+
 export interface CitedSentence {
   text: string;
   /** Position in the report's source list, starting from 1 as in the text. */

@@ -1,7 +1,7 @@
 import type { ReportDetail } from '@/types/dashboard';
 import type { GraphNetwork, StorylineDetailData, StorylineNode } from '@/types/stories';
-import { citedSentences, languageOf, webLink } from '@/lib/briefing';
-import { isEnglish, withoutShouting } from '@/lib/landing/text';
+import { citedArticles, citedSentences, languageOf, webLink } from '@/lib/briefing';
+import { isEnglish, plural, withoutShouting } from '@/lib/landing/text';
 import { daysBetween, formatDay, groupByTheme } from '@/lib/storylines';
 import { layoutMap, type Flow, type MapLayout, type Point } from './mapLayout';
 import {
@@ -279,7 +279,7 @@ function buildBriefings(daily: Edition | null, weekly: Edition | null, recap: Ed
       ? [{ id: edition.item.id, kind, title: edition.report.content.title, period: reportPeriod(edition.report), detail }]
       : [];
   return [
-    ...link(daily, 'Daily', `${daily?.report.sources.length ?? 0} sources listed`),
+    ...link(daily, 'Daily', daily ? `${plural(citedArticles(daily.report).length, 'article')} cited` : ''),
     ...link(weekly, 'Weekly', 'built on the daily briefings'),
     ...link(recap, 'Recap', 'built on the weekly briefings'),
   ];
