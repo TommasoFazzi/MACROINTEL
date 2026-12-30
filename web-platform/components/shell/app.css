@@ -1,0 +1,458 @@
+/*
+ * Look of the application pages (everything inside AppShell). The marketing landing keeps the
+ * tokens of globals.css; `:has(.app-shell)` swaps them only while the shell is mounted.
+ *
+ * The two brand colours each have one job. Orange (--dot, --primary): where you are and what you can
+ * press. Blue (--next): where a storyline leads.
+ */
+:root:has(.app-shell) {
+  --background: #11213a;
+  --foreground: #d3deea;
+  --ink: #f1f5fa; /* headings and key figures */
+  --fg-muted: #a5b6ca;
+  --fg-subtle: #97a9bf;
+  --panel: #172a47;
+  --panel-raised: #20375a;
+  --chrome: #0a1628;
+  --line: #2b4262;
+  --edge: #456184;
+  --primary: #ff9a6e;
+  --primary-foreground: #22120a;
+  --on-accent: #22120a;
+  --accent: #20375a;
+  --accent-foreground: #f1f5fa;
+  --accent-info: #ff9a6e;
+  --dot: #ff7d47;
+  --next: #45bdf0;
+  --wash: rgba(69, 189, 240, 0.22); /* rings behind page headers */
+  --ring: #ff9a6e;
+  --map-node: #8ba6c4;
+  --map-link: #41597a;
+  --map-disc: #1d3454;
+  --bar-h: 3.75rem;
+  --app-h: calc(100dvh - var(--bar-h) - var(--tabbar-h));
+}
+
+:root[data-look='graphite']:has(.app-shell) {
+  --background: #1f2123;
+  --foreground: #d8dbde;
+  --ink: #f3f4f5;
+  --fg-muted: #a9afb6;
+  --fg-subtle: #9ba1a8;
+  --panel: #27292d;
+  --panel-raised: #34383d;
+  --chrome: #17181a;
+  --line: #3a3e44;
+  --edge: #5d646c;
+  --accent: #34383d;
+  --accent-foreground: #f3f4f5;
+  --map-node: #8e979f;
+  --map-link: #50565d;
+  --map-disc: #303439;
+  --wash: rgba(255, 255, 255, 0.12);
+}
+
+@layer base {
+  html:has(.app-shell) {
+    scroll-padding-top: calc(var(--bar-h) + 1.5rem);
+  }
+  body:has(.app-shell) {
+    background-image: none;
+    overflow-x: clip; /* `hidden` would stop position: sticky from working */
+    font-variant-numeric: tabular-nums;
+  }
+  html:has(.app-shell),
+  .app-shell * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--edge) transparent;
+  }
+  .app-shell :is(h1, h2, h3, h4) {
+    color: var(--ink);
+    font-weight: 650;
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+  }
+}
+
+@layer components {
+  /*
+   * Order of importance in the text, strongest first: page title, part, item, heading-3, lead,
+   * body, note. Each level differs from the next in at least two of size, weight and colour.
+   */
+  .page-title {
+    font-size: clamp(2rem, 3.6vw, 3rem);
+    font-weight: 720 !important;
+    line-height: 1.06;
+    letter-spacing: -0.028em !important;
+  }
+  .part {
+    font-size: clamp(1.75rem, 2.6vw, 2.125rem);
+    font-weight: 700 !important;
+    line-height: 1.12;
+    letter-spacing: -0.022em !important;
+  }
+  .item {
+    font-size: 1.5rem;
+    line-height: 1.2;
+    letter-spacing: -0.018em !important;
+  }
+  .heading-2 {
+    font-size: 1.375rem;
+    font-weight: 700 !important;
+    line-height: 1.2;
+  }
+  .heading-3 {
+    font-size: 1.0625rem;
+    line-height: 1.3;
+  }
+  /* First sentence: what to read if you read nothing else. */
+  .lead {
+    font-size: 1.125rem;
+    line-height: 1.5;
+    color: var(--ink);
+  }
+
+  /* The rings of the brand mark, very large and faint, behind the head of a page. */
+  .rings {
+    position: relative;
+    isolation: isolate;
+  }
+  .rings::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 auto auto;
+    width: min(100%, 34rem);
+    height: 24rem;
+    max-height: 100%;
+    background: repeating-radial-gradient(
+      circle at 100% 0,
+      transparent 0 87px,
+      var(--wash) 89px 90px,
+      transparent 91px 132px
+    );
+    /* Gone before it reaches the text column. */
+    mask: radial-gradient(circle at 100% 0, #000 20%, transparent 62%);
+    pointer-events: none;
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .rise {
+      animation: rise 0.32s cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+    }
+  }
+
+  /* How much of the page has been read; browsers without scroll timelines show nothing. */
+  .read-progress {
+    display: none;
+  }
+  @supports (animation-timeline: scroll()) {
+    @keyframes read {
+      from {
+        transform: scaleX(0);
+      }
+    }
+    .read-progress {
+      display: block;
+      position: fixed;
+      inset: calc(var(--bar-h) - 1px) 0 auto;
+      z-index: 51;
+      height: 3px;
+      background: linear-gradient(90deg, var(--dot), var(--next));
+      transform-origin: 0 50%;
+      animation: read linear both;
+      animation-timeline: scroll(root);
+    }
+  }
+
+  /* Everything that can be pressed behaves the same: the row lifts, its title brightens and an
+     arrow says where it leads (› stays here, ↗ opens the source). */
+  .hit {
+    position: relative;
+    display: flex;
+    align-items: baseline;
+    gap: 1rem;
+    width: calc(100% + 1.5rem);
+    margin-inline: -0.75rem;
+    padding: 0.75rem;
+    border-radius: 0.5rem;
+    text-align: left;
+    line-height: 1.4;
+    transition: background-color 0.14s;
+  }
+  .hit-title {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .hit-note {
+    display: block;
+    margin-top: 0.125rem;
+    font-size: 0.875rem;
+    font-weight: 400;
+    color: var(--fg-muted);
+  }
+  .hit-meta {
+    flex: none;
+    font-size: 0.875rem;
+    color: var(--fg-muted);
+  }
+  .hit::after {
+    content: '';
+    flex: none;
+    align-self: center;
+    width: 7px;
+    height: 7px;
+    border: solid var(--fg-muted);
+    border-width: 1.6px 1.6px 0 0;
+    transform: translateX(-3px) rotate(45deg);
+    opacity: 0.5;
+    transition: transform 0.14s, opacity 0.14s, border-color 0.14s, background-color 0.14s;
+  }
+  .hit[target='_blank']::after {
+    content: '' / '(opens in a new tab)';
+    width: 0.75rem;
+    height: 0.75rem;
+    border: 0;
+    transform: none;
+    background: var(--fg-muted);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M2 10 10 2M3.5 2H10v6.5'/%3E%3C/svg%3E") center / contain;
+  }
+  .hit:is(:hover, :focus-visible) {
+    background: var(--panel-raised);
+  }
+  .hit:is(:hover, :focus-visible)::after {
+    opacity: 1;
+    border-color: var(--primary);
+    transform: translateX(1px) rotate(45deg);
+  }
+  .hit[target='_blank']:is(:hover, :focus-visible)::after {
+    background: var(--primary);
+    transform: translate(2px, -2px);
+  }
+  .hit:active {
+    background: var(--line);
+  }
+  .hit-next:is(:hover, :focus-visible)::after {
+    border-color: var(--next);
+  }
+  /* Hairlines between rows, hidden around the one under the pointer. */
+  .hits > li + li .hit::before {
+    content: '';
+    position: absolute;
+    inset: 0 0.75rem auto;
+    height: 1px;
+    background: var(--line);
+    transition: opacity 0.14s;
+  }
+  .hits > li .hit:hover::before,
+  .hits > li:hover + li .hit::before {
+    opacity: 0;
+  }
+
+  .label-sm {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--fg-muted);
+  }
+
+  .action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding-inline: 1.125rem;
+    border-radius: 0.5rem;
+    font-weight: 600;
+    background: var(--primary);
+    color: var(--on-accent);
+    transition: background-color 0.14s;
+  }
+  .action:hover {
+    background: color-mix(in srgb, var(--primary) 82%, white);
+  }
+  .action-quiet {
+    background: var(--panel-raised);
+    color: var(--ink);
+  }
+  .action-quiet:hover {
+    background: var(--line);
+  }
+  .action:disabled {
+    background: var(--panel);
+    color: var(--fg-subtle);
+    cursor: not-allowed;
+  }
+
+  .field {
+    min-height: 2.75rem;
+    width: 100%;
+    padding-inline: 0.875rem;
+    border: 1px solid var(--edge);
+    border-radius: 0.5rem;
+    background: var(--background);
+    color: var(--foreground);
+    font-size: 1rem;
+    transition: border-color 0.14s;
+  }
+  .field:hover {
+    border-color: var(--fg-muted);
+  }
+  .field::placeholder {
+    color: var(--fg-muted);
+  }
+
+  /* Context: the reading of the facts, kept apart from the facts themselves. */
+  .context {
+    padding: 0.875rem 1.125rem 1rem;
+    border-radius: 0.625rem;
+    background: var(--panel);
+    font-size: 0.9375rem;
+    line-height: 1.6;
+  }
+  .context :is(h3, h4) {
+    margin-bottom: 0.125rem;
+    font-size: 0.875rem;
+  }
+
+  /* Text written in markdown by the pipeline. */
+  .copy {
+    max-width: 68ch;
+    line-height: 1.68;
+    overflow-wrap: break-word;
+  }
+  .copy > * + * {
+    margin-top: 0.75rem;
+  }
+  .copy strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .copy :is(h1, h2, h3, h4, h5) {
+    margin-top: 1.5rem;
+    font-size: 1.0625rem;
+  }
+  .copy :is(h1, h2) {
+    margin-top: 2.25rem;
+    font-size: 1.375rem;
+  }
+  .copy > :first-child {
+    margin-top: 0;
+  }
+  .copy hr {
+    display: none; /* headings already part the text */
+  }
+  .copy :is(ul, ol) {
+    padding-left: 1.125rem;
+    list-style: disc;
+  }
+  .copy ol {
+    list-style: decimal;
+  }
+  .copy li::marker {
+    color: var(--edge);
+  }
+  .copy li + li,
+  .copy li > :is(ul, ol) {
+    margin-top: 0.5rem;
+  }
+  .copy a:not(.cite) {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .copy table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+    line-height: 1.45;
+  }
+  .copy :is(th, td) {
+    padding: 0.625rem 1rem 0.625rem 0;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+  .copy th {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--fg-muted);
+  }
+  .copy td:first-child {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .cite {
+    margin-left: 0.2em;
+    padding: 0.05em 0.4em;
+    border-radius: 0.25rem;
+    background: var(--panel-raised);
+    color: var(--fg-muted);
+    font-size: 0.8125em;
+    transition: background-color 0.14s, color 0.14s;
+  }
+  .cite:hover {
+    background: var(--primary);
+    color: var(--on-accent);
+  }
+}
+
+/* Cookie notice: under the top bar, because at the bottom it covered Oracle's Send button and the
+   tab bar. Unlayered, to win over the utilities it carries on the landing page. */
+body:has(.app-shell) .cookie-consent {
+  inset: var(--bar-h) 0 auto auto;
+  max-width: 27rem;
+  padding: 0.75rem;
+}
+body:has(.app-shell) .cookie-consent > div {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1rem;
+  padding: 1.125rem;
+  border-color: var(--edge);
+  background: var(--panel-raised);
+  backdrop-filter: none;
+}
+body:has(.app-shell) .cookie-consent p {
+  color: var(--foreground);
+}
+body:has(.app-shell) .cookie-consent button {
+  flex: 1;
+  justify-content: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  box-shadow: none;
+  color: var(--ink);
+}
+body:has(.app-shell) .cookie-consent button:hover {
+  background: var(--line);
+}
+/* On a phone the page starts below the notice, so that it never hides the title. */
+@media (max-width: 767px) {
+  body:has(.cookie-consent) .app-shell {
+    --notice-h: 11rem;
+  }
+  body:has(.app-shell) .cookie-consent {
+    width: 100%;
+    max-width: none;
+    height: 11rem;
+  }
+  .app-shell #content {
+    margin-top: var(--notice-h, 0);
+    max-height: calc(var(--app-h) - var(--notice-h, 0rem));
+  }
+  .app-shell #content:not(.overflow-hidden) {
+    max-height: none;
+  }
+}

@@ -72,7 +72,7 @@ RAG + LLM Report Generation (2-call architecture, 5-tier LLM routing)
          Next.js 16 frontend (fully public)
              ├── /dashboard  (reports list + detail + comparison delta)
              ├── /map        (Mapbox GL PostGIS geospatial entity map)
-             ├── /stories    (react-force-graph-2d narrative network)
+             ├── /stories    (storylines map, Canvas 2D)
              ├── /oracle     (Oracle 2.0 AI chat)
              └── /insights   (public intelligence briefings)
 
@@ -176,7 +176,7 @@ INTELLIGENCE_ITA/
 ├── docs/architecture/                    # C4 + Mermaid diagrams (8 files, render on GitHub)
 ├── web-platform/                         # Next.js 16 frontend
 │   ├── app/                              # dashboard, map, stories, oracle, insights routes
-│   ├── components/                       # IntelligenceMap, StorylineGraph, report, landing
+│   ├── components/                       # IntelligenceMap, storylines, report, oracle, shell, landing
 │   ├── hooks/                            # SWR hooks: useDashboard, useStories, useOracleChat, useMapData
 │   └── middleware.ts                     # No-op passthrough (all routes public)
 ├── Dockerfile / docker-compose.yml       # postgres, backend, frontend, nginx (+ photon profile)
@@ -516,8 +516,8 @@ FastAPI backend at port 8000. Endpoints require `X-API-Key` header unless marked
 | GET | `/api/v1/reports/compare?ids=A,B` | LLM-synthesized delta between two reports |
 | GET | `/api/v1/stories/graph` | Full narrative graph (nodes + edges + community stats) |
 | GET | `/api/v1/stories/communities` | Community listing with key entities |
+| GET | `/api/v1/stories/updates` | Articles linked to storylines on the last pipeline day |
 | GET | `/api/v1/stories/{id}` | Storyline detail + related storylines + recent articles |
-| GET | `/api/v1/stories/{id}/network` | Ego network (node + direct neighbors) |
 | GET | `/api/v1/map/entities` | GeoJSON FeatureCollection of geocoded entities |
 | GET | `/api/v1/map/arcs` | GeoJSON LineStrings for entity co-occurrence arcs |
 | GET | `/api/v1/map/stats` | Live HUD stats (entity counts, active storylines) |
@@ -535,7 +535,7 @@ Next.js 16 App Router, React 19, Tailwind CSS 4, Shadcn/ui (Radix), SWR, Framer 
 
 | Route | Description |
 |-------|-------------|
-| `/` | Landing page (stats counter, product showcase, waitlist) |
+| `/` | Front page: today's headline, storyline map, briefing sentences with their source |
 | `/insights` | Public intelligence briefings list |
 | `/dashboard` | Intelligence reports list |
 | `/dashboard/report/[id]` | Report detail + comparison dropdown (LLM delta analysis) |
@@ -551,7 +551,7 @@ Next.js 16 App Router, React 19, Tailwind CSS 4, Shadcn/ui (Radix), SWR, Framer 
 | HEATMAP | Heatmap weighted by `intelligence_score` |
 | ARCS | LineString co-occurrence arcs between entities sharing storylines (lazy-fetched) |
 | PULSE | Animated ring on entities updated in last 48h |
-| COLOR: COMM | Community-based coloring (shared 15-color palette with StorylineGraph) |
+| COLOR: COMM | Community-based coloring (shared 15-color palette) |
 
 ---
 
@@ -618,7 +618,7 @@ Mock HTTP with `responses`; mock datetime with `freezegun`; async tests with `py
 | Market & macro data | yfinance, OpenBB v4, FRED, Trading Economics, OpenSanctions, IMF WEO, UCDP |
 | Backend | FastAPI + uvicorn + slowapi |
 | Frontend | Next.js 16, React 19, Tailwind CSS 4 |
-| Frontend libs | react-force-graph-2d, Mapbox GL, Shadcn/ui, SWR, Framer Motion |
+| Frontend libs | Mapbox GL, Shadcn/ui, SWR, Framer Motion |
 | Infrastructure | Docker Compose, GitHub Actions (CI/CD), nginx, Hetzner CAX31 |
 
 ---

@@ -1,4 +1,5 @@
 """Pydantic schemas for Storyline & Graph API responses."""
+from datetime import date
 from typing import Optional
 from pydantic import BaseModel, Field
 
@@ -54,6 +55,21 @@ class GraphNetwork(BaseModel):
     stats: GraphStats
 
 
+class StorylineUpdate(BaseModel):
+    """What one storyline gained on the last day the pipeline linked articles."""
+    storyline_id: int
+    new_articles: int
+    is_new: bool  # no article was linked to it before that day
+    article_ids: list[int]
+
+
+class StorylineUpdates(BaseModel):
+    """Articles linked to active storylines on the last UTC day with any link."""
+    day: Optional[date] = None
+    total_articles: int = 0  # distinct: one article can join several storylines
+    storylines: list[StorylineUpdate] = []
+
+
 class RelatedStoryline(BaseModel):
     """A related storyline reference."""
     id: int
@@ -68,6 +84,7 @@ class LinkedArticle(BaseModel):
     title: str
     source: Optional[str] = None
     published_date: Optional[str] = None
+    link: Optional[str] = None
     bullet_points: list[str] = Field(default_factory=list, description="AI-generated bullet point summary")
 
 

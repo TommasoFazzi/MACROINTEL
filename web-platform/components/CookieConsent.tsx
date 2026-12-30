@@ -52,7 +52,7 @@ export default function CookieConsent() {
   if (!visible) return null;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[100] p-4 sm:p-6" role="dialog" aria-live="polite" aria-label="Cookie consent">
+    <div className="cookie-consent fixed inset-x-0 bottom-0 z-[100] p-4 sm:p-6" role="dialog" aria-live="polite" aria-label="Cookie consent">
       <div className="glass mx-auto flex max-w-3xl flex-col gap-4 rounded-xl border border-white/10 p-5 shadow-2xl sm:flex-row sm:items-center sm:gap-6 sm:p-6">
         <p className="flex-1 text-sm leading-relaxed text-muted-foreground">
           We use cookies to measure site usage via Google Analytics. Analytics cookies are only set if you accept.

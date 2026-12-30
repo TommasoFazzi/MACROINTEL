@@ -1,243 +1,175 @@
 'use client';
 
-import { useState } from 'react';
-import { RefreshCw, Clock, HelpCircle } from 'lucide-react';
-import { useDashboardStats, useReports, useStoriesCount } from '@/hooks/useDashboard';
-import {
-  StatsGrid,
-  ReportsTable,
-  StatsGridSkeleton,
-  TableSkeleton,
-  ErrorState,
-} from '@/components/dashboard';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useMemo } from 'react';
+import { ErrorState, ReportArchive, TodayLead, TodaySections } from '@/components/dashboard';
+import MarketStrip from '@/components/report/MarketStrip';
 import { AppShell } from '@/components/shell';
-import { Button } from '@/components/ui/button';
-import { HelpModal } from '@/components/HelpModal';
-import type { HelpSection } from '@/components/HelpModal';
+import StorylineLink from '@/components/storylines/StorylineLink';
+import StorylineMap from '@/components/storylines/StorylineMap';
+import Row from '@/components/ui/Row';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useReportDetail, useReports } from '@/hooks/useDashboard';
+import { useGraphNetwork } from '@/hooks/useStories';
+import { readBriefing } from '@/lib/briefing';
+import { REPORT_TYPE_LABEL } from '@/lib/reports';
+import { byAttention, daysBetween, formatDay, storylineHref } from '@/lib/storylines';
 import type { ApiError } from '@/types/dashboard';
-import { SOURCE_COUNT } from '@/lib/constants';
+import type { StorylineNode } from '@/types/stories';
 
-const DASHBOARD_GUIDE_SECTIONS: HelpSection[] = [
-  {
-    key: 'kpis',
-    label: 'KPI Cards',
-    labelColor: 'text-orange-300',
-    bgColor: 'bg-orange-500/8 border-orange-500/15',
-    content:
-      `The four cards at the top show live platform metrics: total articles ingested, intelligence briefs generated, active narrative storylines being tracked, and ${SOURCE_COUNT} sources monitored. The "+N today" badge on articles confirms the daily pipeline ran successfully.`,
-  },
-  {
-    key: 'reports',
-    label: 'Reports Table',
-    labelColor: 'text-blue-300',
-    bgColor: 'bg-blue-500/8 border-blue-500/15',
-    content:
-      'Each row is a generated intelligence brief. The subtitle below the title is an extract from the opening paragraph. Click any row to open the full report with sections, trade signals, and source citations.',
-  },
-  {
-    key: 'types',
-    label: 'Report Types',
-    labelColor: 'text-cyan-300',
-    bgColor: 'bg-cyan-500/8 border-cyan-500/15',
-    content:
-      'Daily (orange) — generated every morning at 08:00 UTC covering the last 24h. Weekly (blue) — published on Sundays, synthesising the full week. Recap (purple) — monthly synthesis, generated after 4 weekly reports.',
-    tip: 'Weekly and Recap reports are more analytical and suitable for strategic review.',
-  },
-  {
-    key: 'navigation',
-    label: 'Navigation',
-    labelColor: 'text-green-300',
-    bgColor: 'bg-green-500/8 border-green-500/15',
-    content:
-      'Intelligence Map — geospatial view of all tracked entities, coloured by type or community. Stories — force-directed graph of narrative storylines and their relationships. Oracle — conversational query engine over the full database.',
-  },
-  {
-    key: 'oracle',
-    label: 'Oracle',
-    labelColor: 'text-purple-300',
-    bgColor: 'bg-purple-500/8 border-purple-500/15',
-    content:
-      'Oracle is an RAG-augmented analysis engine. You can ask factual, analytical, narrative, market, comparative, or overview questions in natural language. Requires a free Gemini API key (configure in Oracle settings).',
-    tip: 'E.g. "What happened in Ukraine this week?" or "Show me BULLISH signals on European defence"',
-  },
-];
+const STORYLINES_SHOWN = 5;
 
-function formatLastSync(timestamp: string | undefined): string {
-  if (!timestamp) return '';
-  const diff = Math.floor((Date.now() - new Date(timestamp).getTime()) / 60000);
-  if (diff < 1) return 'Last sync: just now';
-  if (diff < 60) return `Last sync: ${diff}m ago`;
-  return `Last sync: ${Math.floor(diff / 60)}h ago`;
+/** The most followed storylines among those that moved on the latest day with news. */
+function latestStorylines(nodes: StorylineNode[]): StorylineNode[] {
+  const lastDay = nodes.reduce((day, n) => ((n.last_update ?? '') > day ? n.last_update! : day), '').slice(0, 10);
+  return nodes
+    .filter((n) => lastDay && n.last_update?.startsWith(lastDay))
+    .sort(byAttention)
+    .slice(0, STORYLINES_SHOWN);
 }
 
+function RowSkeletons() {
+  return (
+    <div className="space-y-3">
+      {Array.from({ length: STORYLINES_SHOWN }, (_, i) => (
+        <Skeleton key={i} className="h-14" />
+      ))}
+    </div>
+  );
+}
+
+/** Home of the application: the day's briefing beside the longer view, the storylines that moved, then the archive. */
 export default function DashboardPage() {
-  const [page, setPage] = useState(1);
-  const [showHelp, setShowHelp] = useState(false);
+  const router = useRouter();
+  const { reports, error, isLoading, refresh } = useReports(1, 1, 'daily');
+  const latest = reports?.[0];
+  const latestId = latest?.id ?? null;
+  const { reports: weekly, isLoading: weeklyLoading } = useReports(1, 3, 'weekly');
+  const { reports: monthly, isLoading: monthlyLoading } = useReports(1, 2, 'recap');
+  const wider = [...(weekly ?? []), ...(monthly ?? [])];
+  const widerLoading = weeklyLoading || monthlyLoading;
+  const { pagination: all } = useReports(1, 1);
+  const { report, error: reportError } = useReportDetail(latestId);
+  const briefing = useMemo(() => (report ? readBriefing(report) : null), [report]);
 
-  const storiesCount = useStoriesCount();
+  const { graph, generatedAt, error: graphError } = useGraphNetwork();
+  const moving = useMemo(() => latestStorylines(graph?.nodes ?? []), [graph]);
+  const lit = useMemo(() => new Set(moving.map((n) => n.id)), [moving]);
+  const updatedToday =
+    !!moving[0]?.last_update && !!generatedAt && daysBetween(moving[0].last_update, generatedAt) === 0;
 
-  const {
-    stats,
-    generatedAt: statsGeneratedAt,
-    isLoading: statsLoading,
-    error: statsError,
-    refresh: refreshStats,
-  } = useDashboardStats();
-
-  const {
-    reports,
-    pagination,
-    generatedAt: reportsGeneratedAt,
-    isLoading: reportsLoading,
-    error: reportsError,
-    refresh: refreshReports,
-  } = useReports(page);
-
-  // Type assertion for error handling
-  const statsApiError = statsError as ApiError | undefined;
-  const reportsApiError = reportsError as ApiError | undefined;
-
-  // Check if fully offline
-  const isOffline = statsApiError?.isOffline || reportsApiError?.isOffline;
-
-  // Handle full refresh
-  const handleRefresh = () => {
-    refreshStats();
-    refreshReports();
-  };
-
-  // Full page error state (API completely offline)
-  if (isOffline) {
+  const apiError = (error ?? reportError) as ApiError | undefined;
+  if (apiError && !report) {
     return (
       <AppShell>
-        <main className="min-h-screen bg-[#0A1628] px-6 pt-8">
-          <div className="max-w-7xl mx-auto">
-            <ErrorState type="offline" onRetry={handleRefresh} />
-          </div>
+        <main>
+          <ErrorState type={apiError.isOffline ? 'offline' : 'server'} onRetry={() => refresh()} />
         </main>
       </AppShell>
     );
   }
-
-  // Both endpoints failing (but online)
-  if (statsError && reportsError) {
-    return (
-      <AppShell>
-        <main className="min-h-screen bg-[#0A1628] px-6 pt-8">
-          <div className="max-w-7xl mx-auto">
-            <ErrorState type="server" onRetry={handleRefresh} />
-          </div>
-        </main>
-      </AppShell>
-    );
-  }
-
-  const lastUpdate = statsGeneratedAt || reportsGeneratedAt;
-  const lastSyncLabel = formatLastSync(lastUpdate);
 
   return (
     <AppShell>
-      <main className="min-h-screen bg-[#0A1628] px-6 pb-12 pt-8">
-        <div className="max-w-7xl mx-auto">
-          {/* Header */}
-          <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
-            <div>
-              <h1 className="text-3xl font-bold text-white">
-                <span className="text-[#FF6B35]">MACRO</span>INTEL Dashboard
-              </h1>
-              <p className="text-gray-400 mt-1">
-                Intelligence platform overview
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3">
-              {/* Last sync timestamp */}
-              {lastSyncLabel && (
-                <div className="flex items-center gap-2 text-sm text-gray-500">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>{lastSyncLabel}</span>
-                </div>
-              )}
-
-              {/* Guide button */}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowHelp(true)}
-                className="border-white/10 text-gray-400 hover:text-white hover:bg-white/5"
-              >
-                <HelpCircle className="w-4 h-4 mr-2" />
-                Guide
-              </Button>
-
-              {/* Manual refresh button */}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleRefresh}
-                disabled={statsLoading || reportsLoading}
-                className="border-white/10 text-gray-400 hover:text-white hover:bg-white/5"
-              >
-                <RefreshCw
-                  className={`w-4 h-4 mr-2 ${
-                    statsLoading || reportsLoading ? 'animate-spin' : ''
-                  }`}
-                />
-                Refresh
-              </Button>
-            </div>
-          </header>
-
-          {/* Stats Section */}
-          <section>
-            {statsLoading && !stats ? (
-              <StatsGridSkeleton />
-            ) : statsError ? (
-              <ErrorState
-                type="partial"
-                message="Failed to load statistics"
-                onRetry={() => refreshStats()}
-              />
+      <MarketStrip macro={briefing?.macro ?? null} />
+      <TodaySections />
+      <main>
+        <div className="grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div id="briefing" className="scroll-mt-12">
+            {report && briefing ? (
+              <TodayLead report={report} briefing={briefing} />
             ) : (
-              <StatsGrid stats={stats} storiesCount={storiesCount} />
+              <div role="status" aria-label="Loading the latest briefing" className="space-y-4 px-4 py-10 md:px-8">
+                {isLoading || latestId ? (
+                  <>
+                    <Skeleton className="h-5 w-48" />
+                    <Skeleton className="h-24 max-w-xl" />
+                    <Skeleton className="h-64 max-w-2xl" />
+                  </>
+                ) : (
+                  <p className="text-fg-muted">No briefing yet.</p>
+                )}
+              </div>
             )}
-          </section>
-
-          {/* Reports Section */}
-          <section className="mt-10">
-            <h2 className="text-xl font-semibold text-white mb-4">
-              Recent Reports
+          </div>
+          <section
+            id="wider"
+            aria-labelledby="wider-title"
+            className="scroll-mt-12 border-t border-line bg-panel px-4 py-8 md:px-8 lg:border-l lg:border-t-0 lg:py-10"
+          >
+            <h2 id="wider-title" className="item">
+              Weekly and monthly
             </h2>
-
-            {reportsLoading && !reports ? (
-              <TableSkeleton rows={10} />
-            ) : reportsError ? (
-              <ErrorState
-                type="partial"
-                message="Failed to load reports"
-                onRetry={() => refreshReports()}
-              />
+            <p className="mb-3 mt-1 text-fg-muted">The same events over a longer time.</p>
+            {widerLoading ? (
+              <RowSkeletons />
+            ) : wider.length === 0 ? (
+              <p className="text-fg-muted">No weekly or monthly briefing yet.</p>
             ) : (
-              <ReportsTable
-                reports={reports}
-                pagination={pagination}
-                currentPage={page}
-                onPageChange={setPage}
-              />
+              <ul className="hits">
+                {wider.map((r) => (
+                  <li key={r.id}>
+                    <Row
+                      href={`/dashboard/report/${r.id}`}
+                      title={r.title || 'Untitled briefing'}
+                      note={`${REPORT_TYPE_LABEL[r.report_type]}, ${formatDay(r.report_date)}`}
+                    />
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
         </div>
-      </main>
 
-      {/* Dashboard guide modal */}
-      <HelpModal
-        open={showHelp}
-        onClose={() => setShowHelp(false)}
-        title="Dashboard Guide"
-        subtitle="How to use MacroIntel"
-        intro={`The dashboard provides a live overview of the intelligence pipeline — articles ingested from ${SOURCE_COUNT} RSS feeds, reports generated daily, and narrative storylines continuously tracked.`}
-        sections={DASHBOARD_GUIDE_SECTIONS}
-      />
+        <section id="storylines" aria-labelledby="storylines-title" className="scroll-mt-12 border-t border-line">
+          <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 px-4 pb-6 pt-10 md:px-8">
+            <div>
+              <h2 id="storylines-title" className="part">
+                Storylines
+              </h2>
+              <p className="mt-1.5 text-fg-muted">
+                The most followed, {updatedToday ? 'updated today' : 'from the latest updates'}. In orange on the map.
+              </p>
+            </div>
+            <Link href="/stories" className="action action-quiet">
+              Explore the map
+            </Link>
+          </div>
+          <div className="grid border-t border-line lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <div className="px-4 py-5 md:px-8">
+              {graph ? (
+                <ul className="hits">
+                  {moving.map((n) => (
+                    <li key={n.id}>
+                      <StorylineLink node={n} note={`${n.community_name ?? 'Storyline'}, ${n.article_count} articles`} />
+                    </li>
+                  ))}
+                </ul>
+              ) : graphError ? (
+                <p className="text-fg-muted">The storylines could not be loaded.</p>
+              ) : (
+                <RowSkeletons />
+              )}
+            </div>
+            <div className="relative h-[23.75rem] overflow-hidden border-t border-line bg-panel lg:h-[34rem] lg:border-l lg:border-t-0">
+              {graph && (
+                <StorylineMap
+                  graph={graph}
+                  lit={lit}
+                  label="Map of all storylines, with the listed ones marked."
+                  onPick={(id) => router.push(storylineHref(id))}
+                  onTheme={(id) => router.push(`/stories?theme=${id}`)}
+                />
+              )}
+              {graphError && !graph && <p className="p-8 text-fg-muted">The map could not be loaded.</p>}
+            </div>
+          </div>
+        </section>
+        {latest && all && (
+          <ReportArchive latest={latest} total={all.total} isPageReady={!widerLoading && !!report && !!(graph || graphError)} />
+        )}
+      </main>
     </AppShell>
   );
 }

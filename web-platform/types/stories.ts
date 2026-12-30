@@ -60,6 +60,7 @@ export interface LinkedArticle {
   title: string;
   source: string | null;
   published_date: string | null;
+  link?: string | null;
   bullet_points?: string[];
 }
 
@@ -73,18 +74,5 @@ export interface StorylineDetailResponse {
   success: boolean;
   data: StorylineDetailData;
   error: string | null;
-  generated_at: string;
-}
-
-// Ego network (returned by /stories/{id}/network)
-export interface EgoNetworkData {
-  center_node: StorylineNode;
-  neighbors: StorylineNode[];
-  edges: StorylineEdge[];
-}
-
-export interface EgoNetworkResponse {
-  success: boolean;
-  data: EgoNetworkData;
   generated_at: string;
 }

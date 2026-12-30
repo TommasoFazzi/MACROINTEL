@@ -12,6 +12,7 @@ from ..schemas.common import APIResponse, PaginationMeta
 from ..schemas.stories import (
     StorylineNode, StorylineEdge, GraphStats, GraphNetwork,
     StorylineDetail, RelatedStoryline, LinkedArticle, CommunityInfo,
+    StorylineUpdate, StorylineUpdates,
 )
 from ...storage.database import DatabaseManager
 from ..auth import verify_api_key
@@ -32,11 +33,14 @@ class GraphView(str, Enum):
     """Node projection for the graph endpoint.
 
     `slim` drops `summary` and `key_entities` — together 27% of the payload and
-    read by no showcase consumer. An enum rather than a free-form field list keeps
+    read by no showcase consumer. `browse` drops only `summary` (about half of the
+    payload in Dec 2026): the Storylines page searches entities but reads summaries
+    from the detail endpoint, one storyline at a time. An enum rather than a free-form field list keeps
     the cache key bounded: arbitrary field combinations would let `_graph_cache`
     grow without limit inside a 4 GB container.
     """
     full = "full"
+    browse = "browse"
     slim = "slim"
 
 
@@ -84,8 +88,8 @@ async def get_graph_network(
     min_momentum: float = Query(0.0, description="Exclude nodes below this momentum score (default: 0.0)"),
     view: GraphView = Query(
         GraphView.full,
-        description="Projection: 'full' (default, all node fields) or 'slim' "
-                    "(drops summary and key_entities — for showcase consumers)",
+        description="Projection: 'full' (default, all node fields), 'browse' (drops summary) "
+                    "or 'slim' (drops summary and key_entities — for showcase consumers)",
     ),
     max_nodes: int = Query(
         MAX_NODES_DEFAULT, ge=1, le=MAX_NODES_DEFAULT,
@@ -128,16 +132,16 @@ async def get_graph_network(
                 # Nodes: active storylines — read directly from storylines table
                 # to include community_name (added migration 022, not in v_active_storylines view).
                 # summary/key_entities are the two heavy fields (27% of the payload
-                # combined) and are never read by showcase consumers, so 'slim'
-                # selects NULL in their place rather than transferring them.
+                # combined) and are never read by showcase consumers, so the lighter
+                # views select NULL in their place rather than transferring them.
                 # Interpolated, not parameterised: these are column names, which
                 # cannot be bound. Safe only because `view` is a closed enum
                 # validated by FastAPI — never interpolate caller-supplied text.
-                heavy_fields = (
-                    "summary, key_entities"
-                    if view is GraphView.full
-                    else "NULL AS summary, NULL AS key_entities"
-                )
+                heavy_fields = {
+                    GraphView.full: "summary, key_entities",
+                    GraphView.browse: "NULL AS summary, key_entities",
+                    GraphView.slim: "NULL AS summary, NULL AS key_entities",
+                }[view]
                 cur.execute(f"""
                     SELECT id, title, {heavy_fields}, narrative_status,
                            category, article_count, momentum_score,
@@ -341,6 +345,65 @@ async def list_communities(
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+@router.get("/updates")
+async def get_storyline_updates(api_key: str = Depends(verify_api_key)):
+    """
+    Articles that joined active storylines on the last day the pipeline ran.
+
+    The day is that of the newest link, not the last 24 hours: a late or skipped run
+    leaves the previous day in place instead of an empty answer. Storylines with the most
+    new articles come first.
+    """
+    db = get_db()
+    try:
+        with db.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    WITH active_links AS (
+                        SELECT l.storyline_id, l.article_id, l.added_at::date AS day
+                        FROM article_storylines l
+                        JOIN storylines s ON s.id = l.storyline_id
+                        WHERE s.narrative_status IN ('emerging', 'active', 'stabilized')
+                    ),
+                    last_day AS (SELECT MAX(day) AS day FROM active_links)
+                    SELECT l.storyline_id,
+                           d.day,
+                           ARRAY_AGG(l.article_id ORDER BY l.article_id)
+                               FILTER (WHERE l.day = d.day) AS article_ids,
+                           BOOL_AND(l.day = d.day) AS is_new
+                    FROM active_links l
+                    CROSS JOIN last_day d
+                    GROUP BY l.storyline_id, d.day
+                    HAVING BOOL_OR(l.day = d.day)
+                    ORDER BY CARDINALITY(ARRAY_AGG(l.article_id) FILTER (WHERE l.day = d.day)) DESC,
+                             l.storyline_id DESC
+                """)
+                rows = cur.fetchall()
+
+        updates = StorylineUpdates(
+            day=rows[0][1] if rows else None,
+            total_articles=len({article_id for row in rows for article_id in row[2]}),
+            storylines=[
+                StorylineUpdate(
+                    storyline_id=storyline_id,
+                    new_articles=len(article_ids),
+                    is_new=is_new,
+                    article_ids=article_ids,
+                )
+                for storyline_id, _, article_ids, is_new in rows
+            ],
+        )
+        return {
+            "success": True,
+            "data": updates.model_dump(mode="json"),
+            "generated_at": datetime.utcnow().isoformat(),
+        }
+
+    except Exception as e:
+        logger.error("Storyline updates error: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
 @router.get("/tickers")
 async def list_tickers(
     api_key: str = Depends(verify_api_key),
@@ -409,103 +472,6 @@ async def get_ticker_themes(
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-@router.get("/{storyline_id}/network")
-async def get_ego_network(
-    storyline_id: int,
-    min_weight: float = Query(0.05, description="Min edge weight for ego network (includes weak signals)"),
-    api_key: str = Depends(verify_api_key),
-):
-    """
-    Ego network for a single storyline: returns the center node, all its
-    neighbors (both edge directions), and the edges connecting them.
-
-    Use min_weight=0.05 to surface weak signals hidden in the global view.
-    """
-    db = get_db()
-    try:
-        with db.get_connection() as conn:
-            with conn.cursor() as cur:
-                # Center node
-                cur.execute("""
-                    SELECT id, title, summary, narrative_status,
-                           category, article_count, momentum_score,
-                           key_entities, start_date, last_update,
-                           EXTRACT(DAY FROM NOW() - start_date)::INTEGER AS days_active
-                    FROM storylines
-                    WHERE id = %s
-                """, (storyline_id,))
-                center_row = cur.fetchone()
-                if not center_row:
-                    raise HTTPException(status_code=404, detail="Storyline not found")
-
-                # Neighbors + edge data (both directions)
-                cur.execute("""
-                    SELECT s.id, s.title, s.summary, s.narrative_status,
-                           s.category, s.article_count, s.momentum_score,
-                           s.key_entities, s.start_date, s.last_update,
-                           EXTRACT(DAY FROM NOW() - s.start_date)::INTEGER AS days_active,
-                           e.weight, e.relation_type,
-                           e.source_story_id, e.target_story_id
-                    FROM storyline_edges e
-                    JOIN storylines s ON (
-                        CASE WHEN e.source_story_id = %s
-                             THEN e.target_story_id
-                             ELSE e.source_story_id
-                        END = s.id
-                    )
-                    WHERE (e.source_story_id = %s OR e.target_story_id = %s)
-                      AND s.narrative_status IN ('emerging', 'active', 'stabilized')
-                      AND e.weight >= %s
-                    ORDER BY e.weight DESC
-                """, (storyline_id, storyline_id, storyline_id, min_weight))
-                neighbor_rows = cur.fetchall()
-
-        def _make_node(r):
-            entities = r[7] or []
-            if isinstance(entities, str):
-                try:
-                    entities = json.loads(entities)
-                except (json.JSONDecodeError, TypeError):
-                    entities = []
-            return StorylineNode(
-                id=r[0], title=r[1], summary=r[2],
-                narrative_status=r[3] or "active",
-                category=r[4], article_count=r[5] or 0,
-                momentum_score=round(r[6] or 0.0, 3),
-                key_entities=entities if isinstance(entities, list) else [],
-                start_date=r[8].isoformat() if r[8] else None,
-                last_update=r[9].isoformat() if r[9] else None,
-                days_active=r[10],
-            )
-
-        center_node = _make_node(center_row)
-        neighbors = [_make_node(r) for r in neighbor_rows]
-        edges = [
-            StorylineEdge(
-                source=r[13], target=r[14],
-                weight=round(r[11] or 0.0, 3),
-                relation_type=r[12] or "relates_to",
-            )
-            for r in neighbor_rows
-        ]
-
-        return {
-            "success": True,
-            "data": {
-                "center_node": center_node.model_dump(),
-                "neighbors": [n.model_dump() for n in neighbors],
-                "edges": [e.model_dump() for e in edges],
-            },
-            "generated_at": datetime.utcnow().isoformat(),
-        }
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("Ego network %s error: %s", storyline_id, e, exc_info=True)
-        raise HTTPException(status_code=500, detail="Internal server error")
-
-
 @router.get("")
 async def list_storylines(
     page: int = Query(1, ge=1, description="Page number"),
@@ -546,7 +512,8 @@ async def list_storylines(
                     SELECT id, title, summary, narrative_status,
                            category, article_count, momentum_score,
                            key_entities, start_date, last_update,
-                           EXTRACT(DAY FROM NOW() - start_date)::INTEGER AS days_active
+                           EXTRACT(DAY FROM NOW() - start_date)::INTEGER AS days_active,
+                           community_id, community_name
                     FROM storylines
                     WHERE {where_clause}
                     ORDER BY momentum_score DESC, last_update DESC
@@ -576,6 +543,8 @@ async def list_storylines(
                 start_date=r[8].isoformat() if r[8] else None,
                 last_update=r[9].isoformat() if r[9] else None,
                 days_active=r[10],
+                community_id=r[11],
+                community_name=r[12],
             ).model_dump())
 
         return {
@@ -606,7 +575,8 @@ async def get_storyline_detail(storyline_id: int, api_key: str = Depends(verify_
                     SELECT id, title, summary, narrative_status,
                            category, article_count, momentum_score,
                            key_entities, start_date, last_update,
-                           EXTRACT(DAY FROM NOW() - start_date)::INTEGER AS days_active
+                           EXTRACT(DAY FROM NOW() - start_date)::INTEGER AS days_active,
+                           community_id, community_name
                     FROM storylines
                     WHERE id = %s
                 """, [storyline_id])
@@ -635,7 +605,7 @@ async def get_storyline_detail(storyline_id: int, api_key: str = Depends(verify_
                 # Recent articles (last 10) with bullet points
                 cur.execute("""
                     SELECT a.id, a.title, a.source, a.published_date,
-                           a.ai_analysis->'bullet_points' as bullet_points
+                           a.ai_analysis->'bullet_points' as bullet_points, a.link
                     FROM article_storylines als
                     JOIN articles a ON als.article_id = a.id
                     WHERE als.storyline_id = %s
@@ -663,6 +633,8 @@ async def get_storyline_detail(storyline_id: int, api_key: str = Depends(verify_
             start_date=row[8].isoformat() if row[8] else None,
             last_update=row[9].isoformat() if row[9] else None,
             days_active=row[10],
+            community_id=row[11],
+            community_name=row[12],
         )
 
         detail = StorylineDetail(
@@ -680,7 +652,8 @@ async def get_storyline_detail(storyline_id: int, api_key: str = Depends(verify_
                     id=r[0], title=r[1],
                     source=r[2],
                     published_date=r[3].isoformat() if r[3] else None,
-                    bullet_points=_parse_bullet_points(r[4]) if len(r) > 4 else []
+                    bullet_points=_parse_bullet_points(r[4]),
+                    link=r[5],
                 )
                 for r in article_rows
             ],

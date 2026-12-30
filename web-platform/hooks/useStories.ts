@@ -1,7 +1,7 @@
 'use client';
 
 import useSWR from 'swr';
-import type { GraphNetworkResponse, StorylineDetailResponse, EgoNetworkResponse } from '@/types/stories';
+import type { GraphNetworkResponse, StorylineDetailResponse } from '@/types/stories';
 import type { ApiError } from '@/types/dashboard';
 
 const fetcher = async <T>(url: string): Promise<T> => {
@@ -45,22 +45,20 @@ const fetcher = async <T>(url: string): Promise<T> => {
 };
 
 /**
- * Hook for fetching the full narrative graph (nodes + links).
- * Polls every 60 seconds.
+ * All ongoing storylines and their links, without summaries (`view=browse`).
+ *
+ * The graph changes once a day, after the pipeline, and the API caches it for an hour: a slow
+ * refresh is enough. 0.18 keeps the meaningful links; at the API default (0.10) there are ~18k.
+ * `enabled=false` fetches nothing: the payload is a few hundred KB.
  */
 export function useGraphNetwork(enabled = true) {
-  // min_edge_weight raised from the API default (0.10) to 0.18: at 0.10 the graph
-  // returns ~18k edges (11.9/node) and collapses into an unreadable hairball.
-  // 0.18 keeps the meaningful TF-IDF links; isolated high-momentum nodes are still
-  // kept server-side as "lone stars".
-  // `enabled=false` → null SWR key → no fetch and no 60s polling (the payload is ~0.5 MB).
   const { data, error, isLoading, mutate } = useSWR<GraphNetworkResponse, ApiError>(
-    enabled ? '/api/proxy/stories/graph?min_edge_weight=0.18' : null,
+    enabled ? '/api/proxy/stories/graph?min_edge_weight=0.18&view=browse' : null,
     fetcher,
     {
-      refreshInterval: 60000,
-      revalidateOnFocus: true,
-      dedupingInterval: 10000,
+      refreshInterval: 600000,
+      revalidateOnFocus: false,
+      dedupingInterval: 300000,
       errorRetryCount: 3,
       errorRetryInterval: 5000,
       shouldRetryOnError: (err: ApiError) => !err.isOffline,
@@ -69,32 +67,10 @@ export function useGraphNetwork(enabled = true) {
 
   return {
     graph: data?.data,
+    generatedAt: data?.generated_at,
     isLoading,
     error,
     refresh: mutate,
-  };
-}
-
-/**
- * Hook for fetching ego network for a single storyline (on-demand, no polling).
- * Returns center node + all neighbors + weak/strong edges for that node.
- */
-export function useEgoNetwork(storylineId: number | null, minWeight: number = 0.05) {
-  const { data, error, isLoading } = useSWR<EgoNetworkResponse, ApiError>(
-    storylineId ? `/api/proxy/stories/${storylineId}/network?min_weight=${minWeight}` : null,
-    fetcher,
-    {
-      revalidateOnFocus: false,
-      dedupingInterval: 5000,
-      errorRetryCount: 2,
-      shouldRetryOnError: (err: ApiError) => !err.isOffline,
-    }
-  );
-
-  return {
-    egoNetwork: data?.data ?? null,
-    isLoading,
-    error,
   };
 }
 
@@ -107,7 +83,7 @@ export function useStorylineDetail(storylineId: number | null) {
     fetcher,
     {
       revalidateOnFocus: false,
-      dedupingInterval: 10000,
+      dedupingInterval: 300000,
       errorRetryCount: 2,
       shouldRetryOnError: (err: ApiError) => !err.isOffline,
     }

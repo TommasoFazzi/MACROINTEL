@@ -1,3 +1,6 @@
+import { SOURCE_COUNT } from '@/lib/constants';
+import { QUESTIONS } from './content';
+
 export const softwareApplicationSchema = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
@@ -6,7 +9,7 @@ export const softwareApplicationSchema = {
   applicationCategory: 'SecurityApplication',
   operatingSystem: 'Web',
   description:
-    'AI-powered OSINT platform monitoring geopolitical risks, cyber threats, and macro-economic signals in real time. Processes 40+ intelligence sources daily into structured briefs, narrative graphs, and an interactive intelligence map.',
+    `Daily briefings on geopolitics, security and markets with numbered sources, storylines that stay open while news keeps arriving, and Oracle, which answers questions about the archive. Reads ${SOURCE_COUNT} chosen sources every night.`,
   offers: {
     '@type': 'Offer',
     price: '0',
@@ -14,12 +17,10 @@ export const softwareApplicationSchema = {
     description: 'Free access — no registration required',
   },
   featureList: [
-    'Real-time geopolitical intelligence monitoring',
-    'AI-powered narrative graph and community detection',
-    'Interactive global intelligence map',
-    'Oracle AI — RAG-based intelligence Q&A',
-    'Daily and weekly intelligence briefings',
-    '40+ monitored OSINT sources',
+    'Daily, weekly and monthly briefings with numbered sources',
+    'Storylines linked by shared people, places and organisations',
+    'Oracle: questions answered from the article archive',
+    'Map of the places in the news',
   ],
   screenshot: 'https://macrointel.net/og-image.jpg',
   publisher: {
@@ -53,41 +54,10 @@ export const websiteSchema = {
   },
 } as const;
 
-export const FAQS = [
-  {
-    q: 'What is MACROINTEL?',
-    a: 'MACROINTEL is a strategic intelligence platform for geopolitics, geoeconomics, and global security. It brings together daily briefings, interactive maps, narrative tracking, and an AI research assistant to help users understand how global events, markets, and power dynamics connect.',
-  },
-  {
-    q: 'What can I do on MACROINTEL?',
-    a: "The platform offers four core tools: daily intelligence reports on global developments, an interactive map of geopolitical and economic events, a narrative graph that tracks how strategic stories evolve over time, and Oracle AI, a conversational assistant that answers questions using the platform's full intelligence archive.",
-  },
-  {
-    q: 'Who is MACROINTEL for?',
-    a: 'MACROINTEL is built for analysts, researchers, risk professionals, policy experts, journalists, and decision-makers who need structured strategic context on world affairs. It serves anyone who works with geopolitical risk, international markets, energy, defense, or global security.',
-  },
-  {
-    q: 'What topics does MACROINTEL cover?',
-    a: 'Coverage spans great power competition, the Middle East, the Indo-Pacific, European security, energy and commodity markets, global supply chains, defense and military affairs, technology and dual-use innovation, and state-sponsored cyber activity.',
-  },
-  {
-    q: 'What is the Intelligence Map?',
-    a: 'The Intelligence Map is an interactive geographic interface that displays ongoing geopolitical, economic, and security events around the world. It allows users to explore developments by region, sector, and time, turning raw intelligence into a visual strategic picture.',
-  },
-  {
-    q: 'What is the Narrative Graph?',
-    a: 'The Narrative Graph tracks how major strategic stories develop, connect, and shift over time. It maps relationships between actors, events, and themes, helping users see the bigger picture behind isolated headlines.',
-  },
-  {
-    q: 'What is Oracle AI?',
-    a: "Oracle AI is the platform's conversational research assistant. Users can ask questions about geopolitical, economic, or strategic topics and receive answers built on MACROINTEL's intelligence archive, including past reports, tracked narratives, and curated sources.",
-  },
-] as const;
-
 export const faqSchema = {
   '@context': 'https://schema.org',
   '@type': 'FAQPage',
-  mainEntity: FAQS.map((f) => ({
+  mainEntity: QUESTIONS.map((f) => ({
     '@type': 'Question',
     name: f.q,
     acceptedAnswer: { '@type': 'Answer', text: f.a },

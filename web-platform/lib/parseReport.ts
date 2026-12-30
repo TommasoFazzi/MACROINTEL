@@ -19,6 +19,7 @@ export interface MacroDashboard {
   riskRegime: string;        // "RISK_ON" | "RISK_OFF" | "MIXED"
   narrative: string;         // 3-4 sentence macro narrative
   keyDivergences: string[];
+  supplyChain: string;
   watchItems: string[];
 }
 
@@ -105,20 +106,42 @@ function parseMacroDashboard(markdown: string): { macro: MacroDashboard | null; 
     });
   }
 
-  // Extract risk regime
-  const riskMatch = macroBlock.match(/Risk Regime:\s*(\w+)/i);
-  const riskRegime = riskMatch ? riskMatch[1] : 'MIXED';
+  // Current format: `SYMBOL: $VALUE 📈+1.2% — Name`
+  const changeRegex =
+    /`([A-Z0-9_/&. ]+?):\s*([^`\s]+)\s*(\p{Extended_Pictographic})\uFE0F?\s*([+-]?[\d.,]+%)\s*—\s*([^`]+)`/gu;
+  for (const [, symbol, value, emoji, change, name] of macroBlock.matchAll(changeRegex)) {
+    tickers.push({
+      symbol: name.trim() || symbol,
+      value,
+      emoji,
+      label: change,
+      sentiment: detectSentiment(emoji, change),
+    });
+  }
+
+  // Extract risk regime: "RISK_ON" (old) or "Risk On Moderate (75%) — …" (current)
+  const riskMatch = macroBlock.match(/Risk Regime:\s*([\w ]+)/i);
+  const riskRegime = riskMatch ? riskMatch[1].trim() : 'MIXED';
 
   // Extract narrative (paragraphs that aren't tickers/special lines)
   const lines = macroBlock.split('\n');
   const narrativeLines: string[] = [];
   const divergences: string[] = [];
   const watchItems: string[] = [];
+  let supplyChain = '';
   let collectingSection = '';
 
   for (const line of lines) {
     const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('`')) continue;
+    if (!trimmed || /^\**`/.test(trimmed)) continue;
+
+    // Current format puts these on one line: "**Divergences:** text"
+    const inline = trimmed.match(/^\*\*(Divergences|Supply Chain):\*\*\s*(.+)/i);
+    if (inline) {
+      if (/^d/i.test(inline[1])) divergences.push(inline[2].replace(/^📌\s*/u, ''));
+      else supplyChain = inline[2];
+      continue;
+    }
 
     if (/key divergences?/i.test(trimmed)) {
       collectingSection = 'divergences';
@@ -149,6 +172,7 @@ function parseMacroDashboard(markdown: string): { macro: MacroDashboard | null; 
     riskRegime,
     narrative: narrativeLines.join(' '),
     keyDivergences: divergences,
+    supplyChain,
     watchItems,
   };
 
@@ -240,6 +264,11 @@ function parseSections(markdown: string): { sections: ReportSection[]; toc: TOCE
   }
 
   return { sections, toc };
+}
+
+/** The report's opening summary, or '' when it has none. */
+export function leadSummary(sections: ReportSection[]): string {
+  return sections.find((s) => /summary/i.test(s.title))?.content ?? '';
 }
 
 // ── Main Parser ────────────────────────────────────────────────────────

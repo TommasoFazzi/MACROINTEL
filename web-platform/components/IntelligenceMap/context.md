@@ -58,7 +58,6 @@ app/map/page.tsx (Server Component)
                     └── <MapSkeleton> (while loading)
 ```
 
-**Note**: The sibling directory `components/StorylineGraph/` follows the same dynamic import pattern (GraphLoader → StorylineGraph) for the force-directed narrative graph at `/stories`.
 
 ## Dependencies
 
@@ -94,7 +93,7 @@ app/map/page.tsx (Server Component)
 | PERSON | Purple | People |
 | Default | Gray | Other entity types |
 
-Colors are shared with `/lib/communityColors.ts`. Toggle "COLOR: COMM" switches to community-based coloring (same palette as StorylineGraph).
+Colors are shared with `/lib/communityColors.ts`. Toggle "COLOR: COMM" switches to community-based coloring.
 
 ## Cluster Colors
 

@@ -1,106 +1,44 @@
 import type { Metadata } from 'next';
 import {
-  Navbar,
-  Hero,
-  Ticker,
-  Synthesis,
-  SignalDescentCanvas,
-  AskAnythingScene,
-  LazyMount,
-  Personas,
-  Capabilities,
-  FAQ,
-  FinalCTA,
-  Footer,
+  AskArchive, Briefings, FrontPageHero, LongStories, MapScene, NewArticles, Questions, SiteFooter, SiteHeader,
+  SourceCheck, Sources,
 } from '@/components/landing';
-import {
-  faqSchema,
-  organizationSchema,
-  softwareApplicationSchema,
-  websiteSchema,
-} from '@/lib/landing/schema';
-import { getLiveGraphData, getLiveBriefing, topCommunityNames } from '@/lib/landing/live';
+import s from '@/components/landing/landing.module.css';
+import { siteFonts } from '@/lib/landing/fonts';
+import { loadFrontPage } from '@/lib/landing/frontPage';
+import { faqSchema, organizationSchema, softwareApplicationSchema, websiteSchema } from '@/lib/landing/schema';
 
 export const metadata: Metadata = {
   alternates: { canonical: 'https://macrointel.net' },
 };
 
-// Section order/rhythm follows design.md D5: the three scenes are spread across the page
-// (opening / center / close) rather than consecutive, each with deliberately contrasting
-// vertical rhythm — see tasks.md 3.24.
+/** Every block shows real data or is left out: see `lib/landing/frontPage.ts`. */
 export default async function LandingPage() {
-  const [graph, briefing] = await Promise.all([getLiveGraphData(), getLiveBriefing()]);
+  const page = await loadFrontPage();
+  const now = new Date().toISOString().slice(0, 10);
 
   return (
     <>
-      <Navbar />
-      <main>
-        <Hero graph={graph} />
-        <Ticker storylines={graph.storylines} />
-
-        {/* Scene 1 — SIGNAL DESCENT. Full-bleed, no section chrome by design (D5): this is
-            the page's one deliberate break from the heading+grid pattern. `id="features"`
-            carries over from the Pipeline.tsx section it replaces, so Navbar/Footer's
-            existing "Features" links keep resolving without changes elsewhere. Mount is
-            deferred until the section nears the viewport (3.22) so GSAP/ScrollTrigger and
-            the pin-spacer it creates never touch the initial page load.
-
-            The scene's closing act resolves to the same picture as the Hero's graph and
-            labels it with the *real* community names from the same fetch — that recognition
-            is the point of the whole sequence. With no backend the list is empty and the act
-            renders unlabelled rather than inventing names. */}
-        <section id="features" className="relative">
-          <LazyMount placeholderClassName="h-screen w-full">
-            <SignalDescentCanvas communityNames={topCommunityNames(graph)} />
-          </LazyMount>
-        </section>
-
-        <Synthesis briefing={briefing} />
-
-        {/* Scene 3 — ASK ANYTHING, closing argument before Personas/Capabilities/FAQ. */}
-        <section id="oracle" className="py-20 md:py-32">
-          <div className="mx-auto max-w-[1200px] px-5 sm:px-8 lg:px-10">
-            <div className="mb-10 text-center">
-              <div className="section-label justify-center">ORACLE AI</div>
-              <h2 className="text-title font-extrabold tracking-[-0.02em]">
-                Ask anything. Watch how it knows.
-              </h2>
-              <p className="mx-auto mt-3 max-w-xl text-sm text-fg-subtle">
-                Nine tools, nine routing paths, one rule: every claim in the answer traces to a source.
-              </p>
-            </div>
-            <LazyMount placeholderClassName="h-screen w-full">
-              <AskAnythingScene />
-            </LazyMount>
-          </div>
-        </section>
-
-        <Personas />
-        <Capabilities />
-        <FAQ />
-        <FinalCTA />
+      <SiteHeader />
+      <main className={`${s.site} ${s.page} ${siteFonts}`}>
+        <FrontPageHero page={page} today={page.daily?.day === now} />
+        {page.newArticles && <NewArticles news={page.newArticles} today={page.newArticles.day === now} />}
+        {page.claims && <SourceCheck claims={page.claims} today={page.daily?.day === now} />}
+        {page.map && page.scene && <MapScene map={page.map} scene={page.scene} />}
+        {page.longStories && <LongStories data={page.longStories} />}
+        {page.briefings.length > 0 && <Briefings editions={page.briefings} />}
+        <AskArchive archive={page.archive} />
+        <Sources archive={page.archive} />
+        <Questions />
       </main>
-      <Footer />
-      <script
-        id="ld-software-application"
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(softwareApplicationSchema) }}
-      />
-      <script
-        id="ld-organization"
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationSchema) }}
-      />
-      <script
-        id="ld-website"
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSchema) }}
-      />
-      <script
-        id="ld-faq"
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
-      />
+      <SiteFooter />
+      {[softwareApplicationSchema, organizationSchema, websiteSchema, faqSchema].map((schema) => (
+        <script
+          key={schema['@type']}
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }}
+        />
+      ))}
     </>
   );
 }

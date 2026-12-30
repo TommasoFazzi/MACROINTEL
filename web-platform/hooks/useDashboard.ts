@@ -1,7 +1,7 @@
 'use client';
 
 import useSWR from 'swr';
-import type { DashboardStatsResponse, ReportsResponse, ReportDetailResponse, ReportComparisonResponse, ApiError } from '@/types/dashboard';
+import type { ReportsResponse, ReportDetailResponse, ReportComparisonResponse, ReportType, ApiError } from '@/types/dashboard';
 
 /**
  * SWR fetcher with error handling and timeout
@@ -49,36 +49,11 @@ const fetcher = async <T>(url: string): Promise<T> => {
 };
 
 /**
- * Hook for fetching dashboard statistics
- */
-export function useDashboardStats() {
-  const { data, error, isLoading, mutate } = useSWR<DashboardStatsResponse, ApiError>(
-    '/api/proxy/dashboard/stats',
-    fetcher,
-    {
-      revalidateOnFocus: false,         // Don't re-fetch on tab focus
-      dedupingInterval: 60000,          // Dedupe requests within 60s
-      errorRetryCount: 2,
-      errorRetryInterval: 10000,
-      shouldRetryOnError: (err: ApiError) => !err.isOffline,
-    }
-  );
-
-  return {
-    stats: data?.data,
-    generatedAt: data?.generated_at,
-    isLoading,
-    error,
-    refresh: mutate,
-  };
-}
-
-/**
  * Hook for fetching reports with pagination
  */
-export function useReports(page: number = 1, perPage: number = 10) {
+export function useReports(page: number = 1, perPage: number = 10, type: ReportType | null = null) {
   const { data, error, isLoading, mutate } = useSWR<ReportsResponse, ApiError>(
-    `/api/proxy/reports?page=${page}&per_page=${perPage}`,
+    `/api/proxy/reports?page=${page}&per_page=${perPage}${type ? `&report_type=${type}` : ''}`,
     fetcher,
     {
       revalidateOnFocus: false,         // Don't re-fetch on tab focus
@@ -97,6 +72,21 @@ export function useReports(page: number = 1, perPage: number = 10) {
     error,
     refresh: mutate,
   };
+}
+
+/** Every report between two days (YYYY-MM-DD, both included), newest first. */
+export function useReportsBetween(from: string, to: string, type: ReportType | null = null) {
+  const { data, error, isLoading, mutate } = useSWR<ReportsResponse, ApiError>(
+    `/api/proxy/reports?per_page=100&date_from=${from}&date_to=${to}${type ? `&report_type=${type}` : ''}`,
+    fetcher,
+    {
+      revalidateOnFocus: false,
+      dedupingInterval: 300000,
+      errorRetryCount: 2,
+      shouldRetryOnError: (err: ApiError) => !err.isOffline,
+    }
+  );
+  return { reports: data?.data?.reports, isLoading, error, refresh: mutate };
 }
 
 /**
@@ -119,23 +109,6 @@ export function useReportDetail(reportId: number | null) {
     isLoading,
     error,
   };
-}
-
-/**
- * Hook for fetching total count of active storylines
- */
-export function useStoriesCount() {
-  const { data } = useSWR(
-    '/api/proxy/stories?per_page=1',
-    fetcher,
-    {
-      revalidateOnFocus: false,
-      dedupingInterval: 300000,         // Cache for 5 minutes
-      errorRetryCount: 1,
-    }
-  );
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (data as any)?.data?.pagination?.total ?? null;
 }
 
 /**

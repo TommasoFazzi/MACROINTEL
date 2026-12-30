@@ -1,4 +1,5 @@
 """Reports API router."""
+import json
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 from datetime import datetime, date
@@ -7,7 +8,7 @@ from typing import Optional
 from ..schemas.common import APIResponse, PaginationMeta
 from ..schemas.reports import (
     ReportListItem, ReportDetail, ReportFilters,
-    ReportContent, ReportSource, ReportFeedback,
+    BaseReport, ReportContent, ReportSource, ReportFeedback,
     ReportMetadata
 )
 from ...storage.database import DatabaseManager
@@ -43,6 +44,32 @@ def _extract_bluf(content: str | None) -> str:
         if len(line) > 20:
             return line[:150]
     return ""
+
+
+def _source_items(sources) -> list[dict]:
+    """The sources of a report in citation order: a flat list, or recent articles then history."""
+    if isinstance(sources, dict):
+        sources = [*sources.get('recent_articles', []), *sources.get('historical_context', [])]
+    return [s for s in sources or [] if isinstance(s, dict)]
+
+
+def _base_report_ids(sources) -> list[int]:
+    """The reports a weekly (its dailies) or a recap (its weeklies) was written from."""
+    if not isinstance(sources, dict):
+        return []
+    ids = [r.get('report_id') for r in sources.get('daily_reports') or []]
+    ids += [r.get('id') for r in sources.get('weekly_reports') or []]
+    return [i for i in ids if i]
+
+
+def _bullet_list(value) -> list[str]:
+    """Bullet points are stored as a JSON list, or as that list in a string."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return []
+    return value if isinstance(value, list) else []
 
 
 def get_db() -> DatabaseManager:
@@ -114,7 +141,6 @@ async def list_reports(
                         ) as article_count,
                         generated_at,
                         human_reviewed_at,
-                        human_reviewer,
                         LEFT(COALESCE(final_content, draft_content), 400) as content_preview
                     FROM reports
                     WHERE {where_clause}
@@ -130,11 +156,10 @@ async def list_reports(
                         status=r[3] or "draft",
                         title=r[4] or f"Report {r[1]}",
                         category=r[5],
-                        executive_summary=_extract_bluf(_safe_str(r[10])),
+                        executive_summary=_extract_bluf(_safe_str(r[9])),
                         article_count=r[6] or 0,
                         generated_at=r[7],
                         reviewed_at=r[8],
-                        reviewer=r[9]
                     )
                     for r in cur.fetchall()
                 ]
@@ -287,50 +312,45 @@ async def get_report(report_id: int, api_key: str = Depends(verify_api_key)):
                 """, [report_id])
                 feedback_rows = cur.fetchall()
 
-                # Get bullet points for articles (will be joined later)
+                source_items = _source_items(row[8])
+                # Saved sources carry a title and a link, usually no article id: the link
+                # is what identifies the article in the archive.
                 cur.execute("""
-                    SELECT id, ai_analysis->'bullet_points' as bullet_points
+                    SELECT link, id, source, published_date, ai_analysis->'bullet_points'
                     FROM articles
-                    WHERE ai_analysis IS NOT NULL
-                """)
-                bullets_rows = cur.fetchall()
-                bullets_map = {row[0]: row[1] for row in bullets_rows if row[0] and row[1]}
+                    WHERE link = ANY(%s)
+                """, [[s.get('link') for s in source_items if s.get('link')]])
+                articles = {r[0]: r[1:] for r in cur.fetchall()}
+
+                base_ids = _base_report_ids(row[8])
+                base_rows = []
+                if base_ids:
+                    cur.execute("""
+                        SELECT id, report_date, report_type, metadata->>'title'
+                        FROM reports
+                        WHERE id = ANY(%s) AND status = 'approved'
+                        ORDER BY report_date, id
+                    """, [base_ids])
+                    base_rows = cur.fetchall()
 
         # Parse content (use _safe_str to handle any invalid UTF-8 sequences in stored data)
         content_text = _safe_str(row[6]) or _safe_str(row[5])
         metadata = row[7] or {}
-        sources_data = row[8] or []
 
-        # Build sources list safely
-        # Sources can be a flat list or a dict with recent_articles/historical_context
         sources = []
-        source_items = []
-        if isinstance(sources_data, dict):
-            source_items = sources_data.get('recent_articles', [])
-            source_items += sources_data.get('historical_context', [])
-        elif isinstance(sources_data, list):
-            source_items = sources_data
-
         for s in source_items:
-            if isinstance(s, dict):
-                article_id = s.get('article_id', 0)
-                # Get bullet points from the bullets_map if available
-                bullet_points = bullets_map.get(article_id, [])
-                # Handle case where bullets are stored as JSON string
-                if isinstance(bullet_points, str):
-                    import json
-                    try:
-                        bullet_points = json.loads(bullet_points)
-                    except:
-                        bullet_points = []
-
-                sources.append(ReportSource(
-                    article_id=article_id,
-                    title=s.get('title', ''),
-                    link=s.get('link', ''),
-                    relevance_score=s.get('relevance_score') or s.get('similarity'),
-                    bullet_points=bullet_points if isinstance(bullet_points, list) else []
-                ))
+            article_id, source_name, published_at, bullet_points = articles.get(
+                s.get('link'), (s.get('article_id') or 0, None, None, None)
+            )
+            sources.append(ReportSource(
+                article_id=article_id,
+                title=s.get('title', ''),
+                link=s.get('link', ''),
+                relevance_score=s.get('relevance_score') or s.get('similarity'),
+                bullet_points=_bullet_list(bullet_points),
+                source_name=source_name,
+                published_at=published_at,
+            ))
 
         # Derive title: metadata title > first line of content > fallback
         title = metadata.get('title')
@@ -354,6 +374,7 @@ async def get_report(report_id: int, api_key: str = Depends(verify_api_key)):
                 sections=[]
             ),
             sources=sources,
+            based_on=[BaseReport(id=r[0], report_date=r[1], report_type=r[2], title=r[3]) for r in base_rows],
             feedback=[
                 ReportFeedback(
                     section=f[0] or "general",
