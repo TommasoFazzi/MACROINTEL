@@ -30,9 +30,6 @@
       "recall": 1.0
     }
   },
-  "query_analyzer_date_precision": 0.667,
-  "query_analyzer_category_precision": 1.0,
-  "query_analyzer_gpe_precision": 1.0,
   "relevance_filter_accuracy": 0.909,
   "relevance_filter_recall": 1.0,
   "relevance_filter_f1": 0.909,

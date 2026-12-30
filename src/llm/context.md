@@ -12,7 +12,7 @@ Large Language Model integration layer for intelligence report generation, RAG-b
 | T1 | Gemini 3.1 Pro (`gemini-3.1-pro-preview`) | google-generativeai | macro_analysis, strategic_report, weekly and recap reports, report_compare |
 | T2 | Claude Sonnet 4.6 | anthropic | Oracle agentic loop + synthesis |
 | T3 | DeepSeek V3.2 | openai-compatible | structured_analysis, macro_signals, article_signals, citation_verifier |
-| T4a | Gemini 2.5 Flash-Lite | google-generativeai | query_analyzer, geocode_geonames (entity disambiguation) |
+| T4a | Gemini 2.5 Flash-Lite | google-generativeai | geocode_geonames (entity disambiguation) |
 | T4b | Mistral Codestral 2 | openai-compatible | sql_generation (query_router) |
 | T5 | Gemini 2.5 Flash-Lite | google-generativeai | relevance_filter, bullet_generator, report_title, communities |
 | T6 | gpt-6-luna (`request_params`: low reasoning, `flex` tier) | openai | `src/nlp/affair_cards.py`. A tier with `request_params` sends `max_completion_tokens` and no sampling params (OpenAI reasoning models reject them). When `flex` has no capacity (429) the call is repeated on the standard tier, at double the price |
@@ -50,9 +50,9 @@ Intelligence synthesis layer that consumes context from the vector database and 
   - Cross-encoder reranking (multilingual, `RERANKER_MODEL` in `rag_tool.py`) for precision
   - Trade signal extraction with ticker whitelist
   - Macro-first pipeline (`--macro-first` flag)
-    - **Degraded reasons** (report-faithfulness-guardrails): `run_macro_first_pipeline()` returns `degraded_reasons: list[str]` — `condensation_failed`, `signals_extraction_failed`, `signals_zero`, `verifier_failed`. The report is still saved with `success=True`; `scripts/generate_report.py` turns a non-empty list into exit 3. Before this, a T3 401 produced 0 signals for three months on a green run.
+    - **Degraded reasons** (report-faithfulness-guardrails): `run_macro_first_pipeline()` returns `degraded_reasons: list[str]` — `condensation_failed`, `signals_extraction_failed`, `signals_zero`, `verifier_failed`, `verifier_incomplete`. The report is still saved with `success=True`; `scripts/generate_report.py` turns a non-empty list into exit 3. Before this, a T3 401 produced 0 signals for three months on a green run.
     - **Condensation** (`condense_macro_context()`): Gemini 2.5 Flash with `response_schema=MACRO_CONDENSED_SCHEMA` (plain dict; length limits stay in Pydantic `MacroCondensedContext`), `CONDENSE_TIMEOUT_S=90` (observed 5-16 s), `CONDENSE_MAX_ATTEMPTS=2`; on failure logs the first 2000 chars of the raw reply. JSON mode without a schema produced malformed JSON in 4 of 14 runs (2026-10-17, 26-28) → `condensation_failed`.
-    - **Citation verifier**: `_verify_citations(report)` runs `CitationVerifier` (see `citation_verifier.py`) before `save_report()` and stores the result in `metadata.faithfulness` (`status: ok` + metrics, or `status: error`). Skipped for reports without `generation_context` (Romania).
+    - **Citation verifier**: `_verify_citations(report)` runs `CitationVerifier` (see `citation_verifier.py`) before `save_report()` and stores the result in `metadata.faithfulness` (`status: ok` or `incomplete` + metrics, or `status: error`). Skipped for reports without `generation_context` (Romania).
   - **Generation context** (`report['generation_context']`, daily global reports, v1 and v2): exactly what the writer saw — `writer_path`, `writer_model`, `system_prompt`, `user_prompt`, `articles_in_prompt` (`{n, article_id, link, title, source, date, excerpt}`; v2 = top 10 with `summary[:500]`, v1 = all with summary + `full_text[:2000]`), `storylines_in_prompt` (`{rank, storyline_id, title, summary}` — `[Storyline N]` = `rank`), `macro_context_text`, `macro_snapshot` (`_capture_macro_snapshot()`: `_get_macro_indicators()` rows as read at report time (the report no longer fetches or writes macro rows), same 5-day lookback as `get_macro_context_text()`, so what the writer saw survives the next evening's fetch and settlement refresh). Made JSON-safe by `_json_safe()`; persisted by `DatabaseManager.save_report()` into `report_generation_context` (migration 048).
   - **Cite-or-omit rule**: the v1 prompt embeds `CITE_OR_OMIT_RULE` from `src/macro/strategic_intelligence_prompt.py` (same constant as v2).
   - Output metadata includes `narrative_context` (storylines used, edges count)
@@ -83,12 +83,7 @@ Intelligence synthesis layer that consumes context from the vector database and 
   - Call 1 extracts ≤40 claims with `kind` (event/numeric/inference) and their `[Article N]` / `[Storyline N]` markers. Then event claims with resolvable refs are judged in batches of 10 against exactly the writer's evidence (`articles_in_prompt[n].excerpt`, `storylines_in_prompt[rank]`). Refs not in the prompt go to `invalid_refs` / `invalid_storyline_refs` and are not judged.
   - Split sentences (v1.1): when the extractor splits "A and B both said X [Article 7, 8]" into one claim per actor, it can give each claim a single number, sometimes swapped. Report 604 got two false NOT_SUPPORTED this way. The prompt now says every part keeps all the sentence's markers. `_restore_split_refs()` also enforces it in code: a claim's refs are widened to the full combined marker, but only when those refs never appear as a marker of their own and exactly one combined marker in the text contains them.
   - Output: `event_citation_coverage`, `verdict_counts`/`verdict_shares` (SUPPORTED/PARTIAL/NOT_SUPPORTED/CONTRADICTED), `flagged` (≤30 non-SUPPORTED, worst first). Advisory only — never edits the report. Bump `VERIFIER_VERSION` when prompts/scoring change.
-  - Prompts are ported from the 2026-10 audit (judge vs 100 human labels: 88% agreement, κ 0.83; it over-calls CONTRADICTED). Live smoke test: ~10 s and ~$0.005 per report. Malformed JSON is retried once (`_JSON_ATTEMPTS`). Raises on T3 failure or a second bad reply → caller marks `verifier_failed`.
-
-- `query_analyzer.py` - Pre-search filter extraction
-  - `QueryAnalyzer` class - Extracts structured filters from natural language
-  - Temporal constraints, entity filters, category filters
-  - Uses Gemini Flash for low latency (<500ms)
+  - Prompts are ported from the 2026-10 audit (judge vs 100 human labels: 88% agreement, κ 0.83; it over-calls CONTRADICTED). Live smoke test: ~10 s and ~$0.005 per report. Malformed JSON is retried once (`_JSON_ATTEMPTS`). Claims the judge skips are asked once more; those still missing are counted in `n_unjudged`, and above 20% (`MAX_UNJUDGED_SHARE`) the caller stores `status: incomplete` and marks `verifier_incomplete` (report 722: 9 of 10 verdicts missing on a green run). Raises on T3 failure or a second bad reply → caller marks `verifier_failed`.
 
 - `oracle_orchestrator.py` - **Oracle 2.0 agentic coordinator** (v4 — Claude Sonnet 4.6)
   - `OracleOrchestrator` class — Entry point for all Oracle 2.0 queries
@@ -144,7 +139,7 @@ Intelligence synthesis layer that consumes context from the vector database and 
 
 - `schemas.py` - Pydantic schemas for structured LLM output
   - `IntelligenceReportMVP`, `IntelligenceReport`, `TradeSignal`, `ImpactScore`
-  - `MacroCondensedContext`, `MacroDashboardItem`, `ExtractedFilters`
+  - `MacroCondensedContext`, `MacroDashboardItem`
   - **Phase 4 schemas**: `MacroAnalysisResultV2` + nested (`RiskRegimeV2`, `ActiveConvergenceItemV2`, `KeyDivergenceItemV2`, `SCSignalItemV2`, `DashboardItemV2`). `RiskRegimeV2.label` is `Literal`-constrained to 7 values — prevents LLM label drift.
   - **Oracle 2.0 schemas**: `QueryIntent` (enum, used for logging), `QueryComplexity`, `ExecutionStep`, `QueryPlan` (retained for Oracle 1.0 compat and logging)
   - **Romania vertical schemas**: `RomaniaStorylineSignal` (per-storyline relevance breakdown), `RomaniaReportResult` (full output with `report_type`, `is_short_form`, `relevance_signal_breakdown`)

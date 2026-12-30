@@ -69,6 +69,39 @@ def test_malformed_json_twice_raises():
     assert client.generate.call_count == 2
 
 
+class ForgetfulT3(FakeT3):
+    """Skips every claim after the first in the first `lapses` judge replies."""
+
+    def __init__(self, claims, lapses):
+        super().__init__(claims)
+        self.lapses = lapses
+
+    def generate(self, prompt, system=None, **kwargs):
+        reply = super().generate(prompt, system=system, **kwargs)
+        if system == JUDGE_SYSTEM and len(self.judge_prompts) <= self.lapses:
+            return json.dumps({"verdicts": json.loads(reply)["verdicts"][:1]})
+        return reply
+
+
+def test_skipped_claims_are_asked_again():
+    t3 = ForgetfulT3([_claim(f"Claim {n}", a=[n]) for n in range(1, 6)], lapses=1)
+    result = CitationVerifier(client=t3).verify("...", CONTEXT)
+    assert len(t3.judge_prompts) == 2
+    assert "CLAIM: Claim 1\n" not in t3.judge_prompts[1]  # only the missing ones
+    assert result.verdict_counts["SUPPORTED"] == 5
+    assert result.n_unjudged == 0
+
+
+def test_too_many_missing_verdicts_degrade_the_report(monkeypatch):
+    claims = [_claim(f"Claim {n}", a=[n]) for n in range(1, 11)]
+    monkeypatch.setattr("src.llm.citation_verifier.LLMFactory.get",
+                        lambda tier, timeout=None: ForgetfulT3(claims, lapses=2))
+    report = _pipeline_generator().run_macro_first_pipeline(save=False, skip_article_signals=True)
+    faith = report["metadata"]["faithfulness"]
+    assert (faith["status"], faith["n_unjudged"]) == ("incomplete", 8)
+    assert report["degraded_reasons"] == ["verifier_incomplete"]
+
+
 def test_specific_beyond_source_is_flagged():
     t3 = FakeT3([_claim("X announced a $4B deal", a=[2])], verdict_for=lambda c: "PARTIAL")
     result = CitationVerifier(client=t3).verify("...", CONTEXT)
