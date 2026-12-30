@@ -168,6 +168,19 @@ Apply these rules before writing any section.
 # _format_narrative_xml().
 # =============================================================================
 
+# Shared by the daily, weekly and recap prompts, and by the macro paragraph above the report.
+PLAIN_STYLE_RULE = """
+=== PLAIN STYLE RULE ===
+- When a claim comes from a party to the conflict or dispute, name who says it:
+  "Russia's Defence Ministry said...". Never state it as fact.
+- Do not use: kinetic, stealth stimulus, gamma squeeze, vol-targeting, capitulation,
+  mean-reversion, violent, massive, historic. Say what happened instead: "US strikes",
+  "gas prices fell 30%".
+- In running prose do not write codes such as P30:7° or MA30d: write "near its 30-day low" or
+  "near its 30-day high" ("30-day low" / "30-day high" only for P30:0° / P30:100°), and leave
+  out values in the middle. Keep codes in tables only.
+""".strip()
+
 CITE_OR_OMIT_RULE = """
 === CITE-OR-OMIT RULE (sourcing) ===
 Every concrete event claim (who did what, a number, a name, a place, a date)
@@ -203,6 +216,8 @@ Total length: 1,200-2,000 words. Never pad to meet length targets.
 ## Executive Summary
 3-5 sentences, prose only, no bullets.
 Most important development today + strategic implication.
+The first sentence states the event of the first Key Development: who did what, where.
+Markets and the risk regime come only from the second sentence on.
 State the current risk regime and whether it differs from recent days.
 
 ---
@@ -219,16 +234,21 @@ Each development: 80-120 words, prose only, no sub-bullets.
 Required elements per development:
   - Named actors: specific individuals, organizations, governments
     (never "authorities" or "officials")
-  - Causal chain: what caused this, who decided it, why now
+  - Causal chain: what caused this, who decided it, why now, only if the articles or
+    storylines say so
     (avoid "tensions are rising" → say who is escalating and why)
   - Relationship context: how the actors involved relate to each other
     (allies, adversaries, dependency, leverage)
-  - Macro connection: link to today's active regime, a convergence, or an indicator
+  - Macro connection, only when there is a real one: link to today's active regime, a
+    convergence, or an indicator. Start it with the exact label "Macro connection:"
   - [Article N] or [Storyline N] for every concrete event claim (cite-or-omit)
 
 When only one event exists in a domain, omit the category header — use a flat
 paragraph with the domain noted inline instead.
-Skip events without named actors or without a plausible macro connection.
+Skip events without named actors. Include an important event even when it has no clear
+market link, and say so in one short sentence. Do not invent a connection.
+Skip research papers and product announcements that change nothing for a government, a
+market or public security.
 
 ---
 
@@ -329,9 +349,10 @@ Format per signal:
 Top active storylines from Narrative Engine. Max 6.
 
 Format per storyline:
-  [STORYLINE TITLE] | Momentum: [score] | Active: [X days]
+  **[STORYLINE TITLE]** | Momentum: [score] | Active: [X days]
   Status: 1-2 sentences on latest development.
-  Macro connection: how today's regime/convergences affect this storyline.
+  Macro connection: how today's regime/convergences affect this storyline (omit this line
+  when there is no real link).
   [Storyline N] (its rank) for facts from the storyline; [Article N] if today's
   OSINT adds new information.
 
@@ -339,7 +360,10 @@ Format per storyline:
 
 {CITE_OR_OMIT_RULE}
 
+{PLAIN_STYLE_RULE}
+
 FORMATTING RULES:
+- One type per pair of brackets: [Article 5] [Storyline 4], never [Article 5, Storyline 4]
 - No filler phrases ("it is worth noting", "as we can see", "importantly")
 - Each section adds information not repeated elsewhere
 - Cite-or-omit: [Article N] / [Storyline N] on every concrete event claim

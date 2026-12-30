@@ -717,12 +717,12 @@ def name_themes(db: DatabaseManager, partition_by_persistent_id: dict) -> int:
 
     Returns the number of themes successfully named.
     """
-    named = 0
+    names: list[str] = []
     with db.get_connection() as conn:
         for persistent_id, storyline_ids in partition_by_persistent_id.items():
             if len(storyline_ids) < 2:
                 continue
-            name = _name_community(persistent_id, storyline_ids, conn)
+            name = _name_community(persistent_id, storyline_ids, conn, tuple(names))
             if not name:
                 continue
             with conn.cursor() as cur:
@@ -732,9 +732,9 @@ def name_themes(db: DatabaseManager, partition_by_persistent_id: dict) -> int:
                 )
             conn.commit()
             logger.info("Theme %d (%d members) -> '%s'", persistent_id, len(storyline_ids), name)
-            named += 1
+            names.append(name)
             time.sleep(1.5)  # respect Gemini rate limits, same as compute_communities.py
-    return named
+    return len(names)
 
 
 # ---------------------------------------------------------------------------
