@@ -165,7 +165,12 @@ CITATIONS:
 - Put one date in each pair of brackets; for two briefings, write two markers side by side.
 - Use only the dates of the briefings listed below. If you cannot tell which one it comes from,
   leave the event out.
+- Put markers only on concrete events, not on general statements or forecasts. Use at most two
+  per sentence.
 - Say that something lasted the whole period only if every briefing below supports it.
+
+FORMAT:
+- Write every section title as a level-2 heading, for example: "## 1. EXECUTIVE SUMMARY".
 
 STYLE:
 - Strategic, not tactical
