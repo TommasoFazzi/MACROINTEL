@@ -1,7 +1,8 @@
 name: Reference Data
 
-# Country profiles (World Bank, debt from the IMF) and IMF forecasts, once a month.
-# The IMF publishes in April and October, the World Bank updates during the year.
+# Country profiles (World Bank, debt from the IMF), IMF forecasts, conflict events (UCDP) and
+# sanctions (OpenSanctions), once a month. If one source fails the others are loaded anyway and
+# the run ends red. UCDP publishes around the 20th; the secret UCDP_API_TOKEN is needed for it.
 
 on:
   schedule:
@@ -39,11 +40,12 @@ jobs:
           ssh_key: ${{ secrets.VPS_SSH_KEY }}
           known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
 
-      - name: Load country profiles and IMF forecasts
+      - name: Load reference data
         env:
           DATABASE_URL: postgresql://${{ secrets.POSTGRES_USER }}:${{ secrets.POSTGRES_PASSWORD }}@127.0.0.1:5432/intelligence_ita
+          UCDP_API_TOKEN: ${{ secrets.UCDP_API_TOKEN }}
           ENVIRONMENT: production
         run: |
           # github.workspace is the host path; inside the container only the variable is right.
           export PYTHONPATH="$GITHUB_WORKSPACE"
-          python scripts/atlas_pipeline.py --only world_bank,imf
+          python scripts/atlas_pipeline.py --dynamic-only

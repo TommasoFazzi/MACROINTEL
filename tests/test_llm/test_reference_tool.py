@@ -107,6 +107,17 @@ class TestSanctionsViewUsage:
         assert "v_sanctions_public" in sql
         assert "sanctions_registry" not in sql
 
+    def test_only_sanctioned_entries_are_called_sanctioned(self, tool):
+        """Companies linked to a sanctioned party, and US firms sanctioned by China, are not "sanctioned"."""
+        rows = [{"caption": name, "schema_type": "Company", "datasets": ["eu_fsf"], "status": status,
+                 "first_seen": date(2023, 4, 20)}
+                for name, status in (("A", "sanctioned"), ("B", "counter"), ("C", "controlled"), ("D", "linked"))]
+        lines = tool._format_sanctions(rows).split("\n")[1:]
+        assert "— SANCTIONED —" in lines[0]
+        assert "counter-sanctions list only" in lines[1]
+        assert all("not sanctioned itself" in line for line in lines[2:])
+        assert all("not the date of the sanction" in line for line in lines)
+
     def test_sanctions_by_country_uppercases_iso2(self, mock_db, tool):
         """ISO2 code should be uppercased before query."""
         _make_cursor(mock_db, ["id", "caption", "schema_type", "datasets", "first_seen", "last_seen"], [])
@@ -312,7 +323,7 @@ class TestFormatSuccess:
     def test_format_sanctions(self, tool):
         data = {"results": [
             {"caption": "Wagner Group", "schema_type": "Organization",
-             "aliases": ["Grupo Wagner"], "datasets": ["us_ofac", "eu_sanctions"],
+             "aliases": ["Grupo Wagner"], "datasets": ["us_ofac", "eu_sanctions"], "status": "sanctioned",
              "first_seen": "2022-02-28", "last_seen": "2024-01-15"},
         ], "count": 1}
         metadata = {"lookup_type": "sanctions_search", "query": "Wagner"}

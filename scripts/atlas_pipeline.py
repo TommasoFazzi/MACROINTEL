@@ -14,8 +14,7 @@ Usage:
     python scripts/atlas_pipeline.py --dynamic-only         # update tasks only
     python scripts/atlas_pipeline.py --dry-run              # show what would run
 
-.github/workflows/reference_data.yml runs `--only world_bank,imf` once a month. Conflicts and
-sanctions are run by hand: they need an API token and a downloaded file.
+.github/workflows/reference_data.yml runs `--dynamic-only` once a month.
 """
 
 import sys
@@ -80,7 +79,7 @@ STATIC_TASKS = {
     },
 }
 
-# Dynamic tasks run every time (incremental upsert).
+# Dynamic tasks run every time: each loader brings its table up to date.
 DYNAMIC_TASKS = {
     "world_bank": {
         "table": "country_profiles",
@@ -97,14 +96,14 @@ DYNAMIC_TASKS = {
     "ucdp": {
         "table": "conflict_events",
         "loader": "scripts.load_ucdp",
-        "description": "UCDP GED conflict events (API v24.1)",
+        "description": "UCDP conflict events after the last annual release",
         "schedule": "monthly",
     },
     "sanctions": {
         "table": "sanctions_registry",
         "loader": "scripts.load_opensanctions",
-        "description": "OpenSanctions FtM entity registry",
-        "schedule": "weekly",
+        "description": "OpenSanctions, sanctions only",
+        "schedule": "monthly",
     },
 }
 

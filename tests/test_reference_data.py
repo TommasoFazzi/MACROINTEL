@@ -67,8 +67,14 @@ def test_atlas_fails_on_a_failed_loader_and_on_an_unknown_task():
     assert run_atlas(["--only", "world_bank,weo"])[0] == 1
 
 
-def test_the_monthly_workflow_names_real_tasks():
+def test_the_monthly_workflow_refreshes_every_source():
     text = Path(".github/workflows/reference_data.yml").read_text()
     assert yaml.safe_load(text)
-    names = text.split("atlas_pipeline.py --only ")[1].split()[0].split(",")
-    assert set(names) == {"world_bank", "imf"} <= set(atlas.DYNAMIC_TASKS)
+    assert "atlas_pipeline.py --dynamic-only" in text and "UCDP_API_TOKEN: ${{ secrets.UCDP_API_TOKEN }}" in text
+    code, loader = run_atlas(["--dynamic-only"])
+    assert code == 0 and loader.call_count == len(atlas.DYNAMIC_TASKS) == 4
+
+
+def test_one_failed_source_does_not_stop_the_others():
+    code, loader = run_atlas(["--dynamic-only"], exit_code=1)
+    assert code == 1 and loader.call_count == 4

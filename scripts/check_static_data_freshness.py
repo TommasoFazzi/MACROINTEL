@@ -13,7 +13,7 @@ Usage:
 import sys
 import argparse
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import date, datetime
 
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
@@ -25,6 +25,7 @@ import os
 import requests
 
 from scripts.load_imf_weo import fetch_edition
+from scripts.load_ucdp import candidate_versions
 
 # ── ANSI colours ──────────────────────────────────────────────────────────────
 GREEN  = "\033[92m"
@@ -115,49 +116,13 @@ def check_worldbank_upstream():
 
 
 def check_ucdp_upstream():
-    """
-    Query UCDP candidate API with pagesize=1 ordered by date descending to get
-    the most recent event date — no bulk download.
-    """
-    token = os.getenv("UCDP_API_TOKEN", "").strip()
-    headers = {"x-ucdp-access-token": token} if token else {}
-
-    results = {}
-    for label, base_url in [
-        ("stable",    "https://ucdpapi.pcr.uu.se/api/gedevents/26.1"),
-        ("candidate", "https://ucdpapi.pcr.uu.se/api/gedevents/26.0.2"),
-    ]:
-        try:
-            resp = requests.get(
-                base_url,
-                params={"pagesize": 1, "page": 1},
-                headers=headers,
-                timeout=20,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            total = data.get("TotalCount", "?")
-            # Fetch latest event: use StartDate near today to get most recent page
-            results[label] = {"total": total, "reachable": True}
-        except Exception as e:
-            results[label] = {"total": "?", "reachable": False, "error": str(e)}
-
-    # Probe latest event date from candidate (most recent data)
+    """Last candidate version published ("26.0.11" or "26.01.26.09"): its month is the end of the data."""
     try:
-        resp = requests.get(
-            "https://ucdpapi.pcr.uu.se/api/gedevents/26.0.2",
-            params={"pagesize": 1, "page": results["candidate"].get("total", 1)},
-            headers=headers,
-            timeout=20,
-        )
-        resp.raise_for_status()
-        events = resp.json().get("Result", [])
-        if events:
-            results["candidate"]["latest_event_date"] = events[-1].get("date_end", "?")
-    except Exception:
-        pass
-
-    return results
+        version = candidate_versions(date.today())[-1]
+        parts = version.split(".")
+        return {"version": version, "until": f"20{parts[0]}-{int(parts[-1]):02d}", "reachable": True}
+    except Exception as e:
+        return {"reachable": False, "error": str(e)}
 
 
 def check_opensanctions_upstream():
@@ -254,20 +219,14 @@ def render_ucdp(db_row, upstream):
         print(warn("  No rows in conflict_events"))
 
     print()
-    for label in ("stable", "candidate"):
-        u = upstream.get(label, {})
-        if u.get("reachable"):
-            total = u.get("total", "?")
-            latest = u.get("latest_event_date", "")
-            latest_str = f"  |  latest event: {latest}" if latest else ""
-            print(info(f"Upstream {label}: {total:,} total events{latest_str}" if isinstance(total, int) else f"Upstream {label}: {total} events{latest_str}"))
-            if n_events and isinstance(total, int):
-                if total > n_events:
-                    print(stale(f"  UPDATE AVAILABLE ({label}) — upstream has {total:,}, DB has {n_events:,}"))
-                else:
-                    print(ok(f"  DB >= upstream count for {label} dataset"))
+    if upstream["reachable"]:
+        print(info(f"Upstream: version {BOLD}{upstream['version']}{RESET}, events until {upstream['until']}"))
+        if n_events and max_date.strftime("%Y-%m") >= upstream["until"]:
+            print(ok(f"DB is up to date ({max_date})"))
         else:
-            print(warn(f"  UCDP {label} API unreachable: {u.get('error', '?')}"))
+            print(stale(f"UPDATE AVAILABLE — DB ends on {max_date}: run load_ucdp.py"))
+    else:
+        print(warn(f"UCDP API unreachable: {upstream.get('error', '?')}"))
 
 
 def render_opensanctions(db_row, upstream):
@@ -293,7 +252,7 @@ def render_opensanctions(db_row, upstream):
                 db_dt = db_updated.date() if hasattr(db_updated, 'date') else None
                 if db_dt and up_dt > db_dt:
                     print(stale(f"UPDATE AVAILABLE — upstream {up_dt} > DB {db_dt}"))
-                    print(info(f"  Download first: curl -fsSLO https://data.opensanctions.org/datasets/latest/default/entities.ftm.json"))
+                    print(info("  Run load_opensanctions.py"))
                 elif db_dt:
                     print(ok(f"DB is up to date (upstream: {up_dt}, DB: {db_dt})"))
             except ValueError:

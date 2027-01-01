@@ -232,7 +232,7 @@ erDiagram
 |------|------|--------|------------------|
 | `v_active_storylines` | View | status IN ('emerging','active','stabilized') ORDER BY momentum DESC | Narrative engine Stage 2, report generator, API /stories |
 | `v_storyline_graph` | View | Edges between non-archived storylines + titles | API /stories/graph |
-| `v_sanctions_public` | View | Strips PII columns from sanctions_registry | SQLTool, ReferenceTool (NEVER use raw table) |
+| `v_sanctions_public` | View | Sanctions only, with `status`, without personal data | SQLTool, ReferenceTool (NEVER use raw table) |
 | `entity_idf` | Materialized | IDF(entity) = log(N/df) across all storylines | Narrative engine Stage 5 (TF-IDF Jaccard) |
 | `mv_entity_storyline_bridge` | Materialized | Per-entity: storyline_count, max_momentum, bridge_score | intelligence_score computation in refresh_map_data.py |
 
