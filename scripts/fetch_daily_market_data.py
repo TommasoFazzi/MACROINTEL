@@ -2,17 +2,18 @@
 """
 Daily Market Data Fetch Script (OpenBB Integration)
 
-Fetches macro economic indicators from OpenBB and stores in database.
-Should be run daily BEFORE report generation (e.g., 9:00 AM via cron).
+Only writer of macro_indicators. Called twice a day:
+- evening workflow (evening_market_fetch.yml): FRED, ECB, crypto, and any session close still missing;
+- pipeline step `market_close`, right before the report (--settle-only): the closes of the last session,
+  final only after midnight in New York.
 
 Usage:
     python scripts/fetch_daily_market_data.py
     python scripts/fetch_daily_market_data.py --date 2025-01-10
     python scripts/fetch_daily_market_data.py --dry-run
     python scripts/fetch_daily_market_data.py --force  # Refresh even if data exists
-
-Cron example (run at 9:00 AM daily):
-    0 9 * * * cd /path/to/INTELLIGENCE_ITA && python scripts/fetch_daily_market_data.py >> logs/market_data.log 2>&1
+    python scripts/fetch_daily_market_data.py --settle-only
+    python scripts/fetch_daily_market_data.py --settle-only --lookback 60 --dry-run  # check old sessions
 """
 
 import sys
@@ -27,6 +28,7 @@ project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
 from src.utils.logger import get_logger
+from src.utils.run_summary import report_run_warning
 from src.utils.verticals import is_vertical_enabled
 from src.storage.database import DatabaseManager
 from src.integrations.market_calendar import get_market_close_date
@@ -34,8 +36,23 @@ from src.integrations.market_calendar import get_market_close_date
 logger = get_logger(__name__)
 
 
+EXIT_DEGRADED = 3  # daily_pipeline.py: completed, but the run must end red
+
+
+def settle_only(target_date: date, lookback: int, dry_run: bool) -> int:
+    """Store the final closes of the last sessions. EXIT_DEGRADED when the newest one is incomplete."""
+    from src.integrations.openbb_service import OpenBBMarketService
+
+    result = OpenBBMarketService(DatabaseManager()).settle_sessions(target_date, lookback, dry_run)
+    if result.missing:
+        report_run_warning("Market closes missing",
+                           f"{', '.join(result.missing)}: the report uses their previous close, with its date")
+        return EXIT_DEGRADED
+    return 0
+
+
 def fetch_macro_data(target_date: date, dry_run: bool = False, force: bool = False,
-                     refresh_mode: str = 'off') -> bool:
+                     lookback: int = 3) -> bool:
     """
     Fetch macro indicators from OpenBB and store in database.
 
@@ -43,8 +60,7 @@ def fetch_macro_data(target_date: date, dry_run: bool = False, force: bool = Fal
         target_date: Date to fetch data for
         dry_run: If True, only log what would be fetched without saving
         force: If True, refresh data even if already exists
-        refresh_mode: settlement refresh of the previous sessions — 'off', 'log' (report only)
-            or 'write'. Runs after the day's fetch, also when the day was already present.
+        lookback: final sessions checked by settle_sessions(), also when the day was already present
 
     Returns:
         True if successful, False otherwise
@@ -86,9 +102,11 @@ def fetch_macro_data(target_date: date, dry_run: bool = False, force: bool = Fal
         if force and not dry_run:
             with db.get_connection() as conn:
                 with conn.cursor() as cur:
+                    # Session closes stay: settle_sessions() replaces the ones that are not final.
                     cur.execute(
-                        "DELETE FROM macro_indicators WHERE date = %s AND country_code = 'US'",
-                        (target_date,)
+                        "DELETE FROM macro_indicators WHERE date = %s AND country_code = 'US' "
+                        "AND NOT indicator_key = ANY(%s)",
+                        (target_date, service._session_keys())
                     )
                     deleted = cur.rowcount
                     if deleted > 0:
@@ -102,14 +120,9 @@ def fetch_macro_data(target_date: date, dry_run: bool = False, force: bool = Fal
             logger.info("  Would fetch: US_10Y_YIELD, VIX, BRENT_OIL, EUR_USD, GOLD, SP500, SHIPPING_BDI...")
             macro_success = True
 
-        # Settlement refresh: the row of a previous session may hold next-session ticks
-        # (Globex reopens before this job runs); Yahoo history now holds the settlement.
-        if not dry_run and refresh_mode != 'off':
-            logger.info(f"\nSettlement refresh of previous sessions (mode={refresh_mode})...")
-            try:
-                service.refresh_recent_sessions(target_date, mode=refresh_mode)
-            except Exception as e:
-                logger.error(f"Settlement refresh failed: {type(e).__name__}: {e}")
+        if not dry_run:
+            logger.info("\nSession closes (futures, indices, VIX, DXY)...")
+            service.settle_sessions(target_date, lookback)
 
         # Fetch Romania indicators (EUR_RON, BNR_RATE, ROBOR_3M, RO_10Y_YIELD, etc.)
         logger.info("\nFetching macro indicators (Romania)...")
@@ -247,11 +260,17 @@ def main():
     )
 
     parser.add_argument(
-        '--refresh-mode',
-        choices=['off', 'log', 'write'],
-        default='off',
-        help="Settlement refresh of the previous 3 sessions: 'log' prints what would change, "
-             "'write' overwrites (default: off)"
+        '--settle-only',
+        action='store_true',
+        help='Only store the final closes of the last sessions (pipeline step market_close)'
+    )
+
+    parser.add_argument(
+        '--lookback',
+        type=int,
+        default=3,
+        metavar='SESSIONS',
+        help='Sessions checked for missing or not yet final closes (default: 3)'
     )
 
     args = parser.parse_args()
@@ -266,6 +285,9 @@ def main():
     else:
         target_date = get_market_close_date()
         logger.info(f"Auto-detected market close date: {target_date}")
+
+    if args.settle_only:
+        return settle_only(target_date, args.lookback, args.dry_run)
 
     if args.end_date:
         if not args.date:
@@ -283,7 +305,7 @@ def main():
         stats = backfill_macro_data(args.backfill, args.dry_run)
         return 0 if stats['failed'] == 0 else 1
     else:
-        success = fetch_macro_data(target_date, args.dry_run, args.force, args.refresh_mode)
+        success = fetch_macro_data(target_date, args.dry_run, args.force, args.lookback)
         return 0 if success else 1
 
 

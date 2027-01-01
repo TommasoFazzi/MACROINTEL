@@ -26,6 +26,9 @@ Central persistence layer between the processing pipeline and intelligence gener
   - **`article_storylines` table** - Junction: article_id ↔ storyline_id, relevance_score
   - HNSW indexes for fast approximate nearest neighbor search
 
+  **Macro indicators:**
+  - `get_latest_macro_rows(as_of, country_code='US', lookback_days=5)` — newest row of each indicator with its `date` and `previous_value`; the only reader used by the daily report
+
   **Source Cache (migration 024):**
   - `self._source_cache` — dict `{feed_name: (source_id, domain)}`, loaded lazily on first `save_article()` call
   - `_load_source_cache()` — queries `intelligence_sources.feed_names` once per session; gracefully no-ops if migration not applied

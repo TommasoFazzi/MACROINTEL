@@ -196,23 +196,17 @@ def _storylines_in_prompt(narrative_ctx: dict) -> list:
 def _capture_macro_snapshot(openbb_service, target_date: date) -> dict:
     """Macro rows as read now, before the next evening fetch and settlement refresh change them.
 
-    Looks back up to 5 days like get_macro_context_text(), so the snapshot
-    matches the values that went into the prompt.
+    Same reader as get_macro_context_text(), so the snapshot matches the values in the prompt.
     """
-    snapshot = {
+    from ..integrations.openbb_service import latest_session  # lazy, like get_openbb_service()
+
+    rows = openbb_service.db.get_latest_macro_rows(target_date)
+    return _json_safe({
         "captured_at": datetime.now(timezone.utc).isoformat(),
         "requested_date": str(target_date),
-        "target_date": None,
-        "rows": [],
-    }
-    for offset in range(6):
-        day = target_date - timedelta(days=offset)
-        rows = openbb_service._get_macro_indicators(day)
-        if rows:
-            snapshot["target_date"] = str(day)
-            snapshot["rows"] = rows
-            break
-    return _json_safe(snapshot)
+        "target_date": str(latest_session(rows)) if rows else None,
+        "rows": rows,
+    })
 
 
 def _linkify_citations(text: str, links_map: dict) -> str:
@@ -1393,73 +1387,6 @@ Respond with JSON analysis following the full schema above:"""
                 'raw_llm_output': None
             }
 
-    # ========================================================================
-    # Macro Indicator Data Access (for Anomaly Screening)
-    # ========================================================================
-
-    def _get_macro_indicators_for_screening(self, target_date) -> List[Dict[str, Any]]:
-        """
-        Fetch macro indicator rows from DB for anomaly screening.
-
-        Returns list of dicts with: indicator_key, value, previous_value, category.
-        Includes a weekend fallback: if no data for target_date and it is a weekend,
-        looks back up to 5 days for the most recent trading day record.
-        """
-        _QUERY = """
-            SELECT indicator_key, value, previous_value, category,
-                   ma_7d, ma_30d, std_30d,
-                   pct_change_7d, pct_change_30d, percentile_rank_30d,
-                   pct_change_12m
-            FROM macro_indicators
-            WHERE date = %s
-        """
-
-        def _rows_to_dicts(rows):
-            return [
-                {
-                    'indicator_key': row[0],
-                    'value': row[1],
-                    'previous_value': row[2],
-                    'category': row[3],
-                    'ma_7d': row[4],
-                    'ma_30d': row[5],
-                    'std_30d': row[6],
-                    'pct_change_7d': row[7],
-                    'pct_change_30d': row[8],
-                    'percentile_rank_30d': row[9],
-                    'pct_change_12m': row[10],
-                }
-                for row in rows
-            ]
-
-        try:
-            with self.db.get_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute(_QUERY, (target_date,))
-                    rows = cur.fetchall()
-                    conn.rollback()
-
-            if rows:
-                return _rows_to_dicts(rows)
-
-            # No exact match: look back up to 5 days for the most recent available record.
-            # Covers weekends, NYSE holidays, and morning reports before the evening fetch runs.
-            from datetime import timedelta as _td
-            for offset in range(1, 6):
-                fallback = target_date - _td(days=offset)
-                with self.db.get_connection() as conn:
-                    with conn.cursor() as cur:
-                        cur.execute(_QUERY, (fallback,))
-                        rows = cur.fetchall()
-                        conn.rollback()
-                if rows:
-                    return _rows_to_dicts(rows)
-
-            return []
-        except Exception as e:
-            logger.warning(f"Failed to fetch macro indicators for screening: {e}")
-            return []
-
     def _get_macro_metadata(self) -> Dict[str, Dict]:
         """
         Fetch macro_indicator_metadata rows for all indicators.
@@ -1525,26 +1452,15 @@ Respond with JSON analysis following the full schema above:"""
 
         # ── JIT Ontological Context (Phase 1: Screener + Phase 2: Context) ──
         jit_context_block = ""
-        _indicators_cache = []       # shared with Phase 3 block
-        _prev_indicators_cache = []  # shared with Phase 3 block
+        indicators = []  # shared with Phase 3 block
         try:
             from src.knowledge.ontology_manager import OntologyManager
             ontology_mgr = OntologyManager()
-
-            # Fetch indicator data from DB for anomaly screening
-            from datetime import timedelta
-            yesterday = target_date - timedelta(days=1)
-
-            indicators = self._get_macro_indicators_for_screening(target_date)
-            prev_indicators = self._get_macro_indicators_for_screening(yesterday)
-            _indicators_cache = indicators
-            _prev_indicators_cache = prev_indicators
+            indicators = self.db.get_latest_macro_rows(target_date)
 
             if indicators:
                 # Phase 1: Screen anomalies (materiality-normalized, USD_CNH excluded)
-                top_movers = ontology_mgr.screen_anomalies(
-                    indicators, prev_indicators, top_n=6
-                )
+                top_movers = ontology_mgr.screen_anomalies(indicators, top_n=6)
 
                 if top_movers:
                     # Phase 2: Build JIT context for only the top movers
@@ -1579,44 +1495,16 @@ Respond with JSON analysis following the full schema above:"""
             from src.macro.match_convergences import match_convergences
             from src.macro.build_sc_signals_context import build_sc_signals_context
 
-            # Re-fetch if JIT block failed and cache is empty
-            if not _indicators_cache:
-                from datetime import timedelta
-                _indicators_cache = self._get_macro_indicators_for_screening(target_date)
-                _prev_indicators_cache = self._get_macro_indicators_for_screening(
-                    target_date - timedelta(days=1)
-                )
-
-            if not _indicators_cache:
+            if not indicators:
                 raise ValueError("No indicator data for Phase 3")
 
-            # Build {key: delta_pct} dict from today's indicator data.
-            # Priority: previous_value column (computed at fetch time vs real prior close)
-            # over in-memory cache comparison (unreliable when both caches share the same
-            # fallback date, e.g. morning pipeline before today's market close).
-            for ind in _indicators_cache:
-                key = ind.get('indicator_key', '')
-                if not key:
-                    continue
-                try:
-                    value = float(ind.get('value', 0))
-                    p3.indicator_values[key] = value
-                    prev_val = None
-                    # 1. DB column: computed correctly at storage time
-                    if ind.get('previous_value') is not None:
-                        prev_val = float(ind['previous_value'])
-                    # 2. In-memory cache: only if DB column missing AND caches differ
-                    if prev_val is None:
-                        for p in _prev_indicators_cache:
-                            if p.get('indicator_key') == key and p.get('value') is not None:
-                                candidate = float(p['value'])
-                                if candidate != value:  # skip same-date fallback
-                                    prev_val = candidate
-                                break
-                    if prev_val and prev_val != 0:
-                        p3.indicators_delta[key] = ((value - prev_val) / abs(prev_val)) * 100
-                except (ValueError, TypeError):
-                    continue
+            # {key: change % against the session before}, same contract for futures
+            for ind in indicators:
+                key, value = ind['indicator_key'], float(ind['value'])
+                p3.indicator_values[key] = value
+                if ind['previous_value']:
+                    previous = float(ind['previous_value'])
+                    p3.indicators_delta[key] = (value - previous) / abs(previous) * 100
 
             # Load metadata for staleness-aware convergence scoring
             p3.metadata = self._get_macro_metadata()
@@ -1639,7 +1527,7 @@ Respond with JSON analysis following the full schema above:"""
 
             # SC signals — materiality map from indicator deltas
             indicator_materiality: Dict[str, str] = {}
-            for ind in _indicators_cache:
+            for ind in indicators:
                 key = ind.get('indicator_key', '')
                 delta = p3.indicators_delta.get(key)
                 if delta is None:
@@ -2746,9 +2634,9 @@ Respond with JSON only:"""
                 openbb_service = OpenBBMarketService(self.db)
                 today = date_type.today()
 
-                # Read-only: the evening job (fetch_daily_market_data.py) is the only writer of
-                # macro_indicators. Fetching here at 07:00 UTC stored intraday prices under
-                # today's date; the readers below use a 5-day lookback when the evening run failed.
+                # Read-only: fetch_daily_market_data.py is the only writer of macro_indicators
+                # (evening job and the market_close step before this one). The reader takes the
+                # newest row of each indicator in the last 5 days.
 
                 # Romania vertical skips global LLM macro analysis — RO indicators are
                 # read from DB directly by _format_romania_macro_header() later.

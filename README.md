@@ -168,7 +168,7 @@ INTELLIGENCE_ITA/
 │   ├── geocode_geonames.py               # Hybrid GeoNames+Gemini+Photon geocoder (primary)
 │   ├── refresh_map_data.py               # Refresh map cache + recompute intelligence scores
 │   ├── generate_report.py                # LLM report generation (global + Romania report types)
-│   ├── fetch_daily_market_data.py        # Macro fetch (evening workflow, post-NYSE close)
+│   ├── fetch_daily_market_data.py        # Macro fetch (evening workflow) and final closes (step market_close)
 │   ├── send_report_email.py              # Report email (manual only, not in the pipeline)
 │   ├── recompute_macro_derived.py        # Resync derived macro columns after backfills
 │   └── check_setup.py                    # System prerequisites check
@@ -267,7 +267,7 @@ docker compose ps
 docker compose logs backend --tail 50
 ```
 
-**Scheduling:** Both workflows run inside a prebuilt image (`pipeline_image.yml` → `ghcr.io/tommasofazzi/macrointel-pipeline:stable`), so nothing is installed at run time. Test the image without running any step: `gh workflow run pipeline.yml -f check_only=true`. The pipeline runs on Hetzner via **GitHub Actions**: `pipeline.yml` (daily at 8:00 UTC + manual trigger) and `evening_market_fetch.yml` (21:30 UTC Mon–Fri, after NYSE close). Deploy is triggered by push to `main` via `deploy.yml`; migrations via `migrate.yml`; LLM evals via `evals_fast.yml` (every PR, mocked) and `evals_nightly.yml` (real model).
+**Scheduling:** Both workflows run inside a prebuilt image (`pipeline_image.yml` → `ghcr.io/tommasofazzi/macrointel-pipeline:stable`), so nothing is installed at run time. Test the image without running any step: `gh workflow run pipeline.yml -f check_only=true`. The pipeline runs on Hetzner via **GitHub Actions**: `pipeline.yml` (daily at 8:00 UTC + manual trigger) and `evening_market_fetch.yml` (23:00 UTC Mon–Fri). Deploy is triggered by push to `main` via `deploy.yml`; migrations via `migrate.yml`; LLM evals via `evals_fast.yml` (every PR, mocked) and `evals_nightly.yml` (real model).
 
 ---
 
@@ -291,14 +291,15 @@ Ten core steps + two conditional:
 | 6 | `entity_extraction` | NER entity extraction on recent articles | Continue |
 | 7 | `geocoding` | Hybrid GeoNames + Gemini + Photon geocoding | Continue |
 | 8 | `refresh_map_data` | Map cache invalidation + intelligence scores | Continue |
-| 9 | `generate_report` | Macro 2-call analysis + RAG + strategic report | Fail fast |
-| 10 | `generate_romania_report` | Romania vertical daily briefing (disabled, see Romania Vertical) | Continue |
-| 11 | `storyline_shadow` | Affair cards (T6) + new storyline formation, shadow tables only | Continue |
-| 12 | `fact_register` | Register of dated facts (T6), shadow tables only | Continue |
-| 13* | `weekly_report` | Weekly meta-analysis | Sundays only |
-| 14* | `monthly_recap` | Monthly recap | After 4 weekly reports |
+| 9 | `market_close` | Final closes of the last session (futures, indices, VIX, DXY) | Continue |
+| 10 | `generate_report` | Macro 2-call analysis + RAG + strategic report | Fail fast |
+| 11 | `generate_romania_report` | Romania vertical daily briefing (disabled, see Romania Vertical) | Continue |
+| 12 | `storyline_shadow` | Affair cards (T6) + new storyline formation, shadow tables only | Continue |
+| 13 | `fact_register` | Register of dated facts (T6), shadow tables only | Continue |
+| 14* | `weekly_report` | Weekly meta-analysis | Sundays only |
+| 15* | `monthly_recap` | Monthly recap | After 4 weekly reports |
 
-Market data is fetched separately by `evening_market_fetch.yml` (21:30 UTC, post-NYSE close); morning reports read the previous session's close.
+FRED, ECB and crypto data are fetched by `evening_market_fetch.yml` (23:00 UTC Mon–Fri). Session closes are stored by `market_close`, because they are final only after midnight in New York.
 
 ### Manual Step-by-Step
 

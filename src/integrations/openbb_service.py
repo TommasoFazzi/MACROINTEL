@@ -20,11 +20,14 @@ Usage:
     # Inject into LLM prompt
 """
 
+import logging
 import math
 import os
 import time
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
-from typing import Dict, List, Literal, Optional, Any
+from functools import lru_cache
+from typing import Any, Callable, Dict, Iterable, List, Literal, Optional
 from decimal import Decimal, InvalidOperation
 
 from dotenv import load_dotenv
@@ -33,7 +36,9 @@ from pathlib import Path
 
 from ..storage.database import DatabaseManager
 from ..utils.logger import get_logger
+from ..utils.run_summary import report_run_warning
 from ..utils.verticals import is_vertical_enabled
+from .market_calendar import is_nyse_open, nyse_sessions, session_is_final
 
 # Load environment variables - explicitly find .env file
 # Try multiple locations
@@ -111,36 +116,86 @@ def fetch_ecb_fx(start: date, end: date, timeout: int = 30, attempts: int = 3) -
 
 
 # ============================================================================
-# Settlement refresh (see OpenBBMarketService.refresh_recent_sessions)
+# Session values (see OpenBBMarketService.settle_sessions)
 # ============================================================================
 
-REFRESH_MODES = ('off', 'log', 'write')
-REFRESH_MAX_REL_CHANGE = 0.10   # larger moves are treated as a bad bar and not written
-REFRESH_MIN_REL_CHANGE = 1e-4   # below this the stored value already equals the close
-REFRESH_EXCLUDED_KEYS = {'URANIUM'}
+UNSETTLED_KEYS = {'URANIUM'}    # OTC fund, no futures session behind it
+SAME_VALUE_TOL = 1e-4           # below this the stored value already equals the close
+SAME_CONTRACT_TOL = 2e-4        # a series close equals its contract's close within this
+CONTRACT_MONTHS = 6             # listed months searched for the contract behind a close
+MONTH_CODES = 'FGHJKMNQUVXZ'
+FUTURES_EXCHANGE = {'BZ': 'NYM', 'CL': 'NYM', 'NG': 'NYM', 'TTF': 'NYM',
+                    'GC': 'CMX', 'HG': 'CMX', 'SI': 'CMX', 'ALI': 'CMX', 'ZW': 'CBT'}
 
 
-class RefreshChange(BaseModel):
+class SessionChange(BaseModel):
     indicator_key: str
     date: date
     old_value: Optional[float]   # None when the row was missing
     new_value: float
-    action: Literal["insert", "overwrite", "skip_outlier"]
+    # confirm: same value, now known to be final. revised: Yahoo changed a final value, not written.
+    action: Literal["insert", "overwrite", "confirm", "revised"]
 
 
-def refresh_decision(key: str, d: date, old: Optional[float], close: float) -> Optional[RefreshChange]:
-    """Compare a stored value with the history close (rounded to the column's 4 decimals)."""
+class SettleResult(BaseModel):
+    changes: List[SessionChange] = []
+    missing: List[str] = []      # keys without a row for the newest final session
+
+
+def settle_decision(key: str, d: date, close: float, old: Optional[float] = None,
+                    read_at: Optional[datetime] = None) -> Optional[SessionChange]:
+    """Compare a final close with the stored row. The size of the difference plays no role."""
     new = round(close, 4)
+    settled = read_at is not None and session_is_final(d, read_at)
     if old is None:
-        return RefreshChange(indicator_key=key, date=d, old_value=None, new_value=new, action="insert")
-    if old == 0:
-        rel = abs(new)
+        action = "insert"
+    elif abs(new - old) <= SAME_VALUE_TOL * abs(old):
+        if settled:
+            return None
+        action = "confirm"
     else:
-        rel = abs(new / old - 1)
-    if rel <= REFRESH_MIN_REL_CHANGE:
+        action = "revised" if settled else "overwrite"
+    return SessionChange(indicator_key=key, date=d, old_value=old, new_value=new, action=action)
+
+
+def contract_symbols(symbol: str, session: date) -> List[str]:
+    """Yahoo symbols of the contracts a continuous future ('NG=F') can follow on a session, nearest first."""
+    root = symbol.removesuffix('=F')
+    first = session.year * 12 + session.month - 1
+    return [f"{root}{MONTH_CODES[m % 12]}{m // 12 % 100:02d}.{FUTURES_EXCHANGE[root]}"
+            for m in range(first, first + CONTRACT_MONTHS)]
+
+
+def roll_ratio(symbol: str, closes: Dict[date, float], session: date,
+               contract_closes: Callable[[str], Dict[date, float]]) -> Optional[float]:
+    """Previous close of the new contract / of the old one, when the contract changed on `session`.
+
+    None when the contract is the same or cannot be identified.
+    """
+    earlier = [d for d in closes if d < session]
+    if not earlier:
         return None
-    action = "skip_outlier" if rel > REFRESH_MAX_REL_CHANGE else "overwrite"
-    return RefreshChange(indicator_key=key, date=d, old_value=old, new_value=new, action=action)
+    previous = max(earlier)
+
+    def equal(contract: Dict[date, float], d: date) -> bool:
+        return d in contract and abs(contract[d] / closes[d] - 1) <= SAME_CONTRACT_TOL
+
+    ratio = None
+    for name in contract_symbols(symbol, session):
+        contract = contract_closes(name)
+        if equal(contract, session):
+            if equal(contract, previous):
+                return None
+            if ratio is None and previous in contract:
+                ratio = contract[previous] / closes[previous]
+    if ratio is None:
+        logger.info(f"[settle] {symbol}: contract behind the close of {session} not identified")
+    return ratio
+
+
+def latest_session(rows: List[Dict[str, Any]]) -> date:
+    """Date shared by most rows: single series can be newer (crypto) or older (some FRED rates)."""
+    return max(Counter(r['date'] for r in rows).items(), key=lambda item: (item[1], item[0]))[0]
 
 
 def configure_openbb_credentials():
@@ -617,11 +672,8 @@ class OpenBBMarketService:
         """
         Fetch and store macro indicators if missing for target_date.
 
-        Uses a hybrid approach:
-        1. Try OpenBB first (with yfinance provider)
-        2. Fall back to direct yfinance for failed indicators
-
-        Should be called BEFORE generate_report() each morning.
+        Session closes (futures, indices, VIX, DXY) are not written here: settle_sessions() is
+        their only writer.
 
         Args:
             target_date: Date to fetch data for (default: today)
@@ -642,18 +694,10 @@ class OpenBBMarketService:
             logger.info(f"Macro data already present for {target_date}")
             return True
 
-        # NYSE holiday (weekday, market closed): futures, indices, VIX and DXY have no
-        # session, so they are not written. FRED, ECB, '=X' FX and crypto are unaffected.
-        nyse_closed = False
         # A live quote must never be stored under a past session's date.
         is_backfill = (date.today() - target_date).days > 1
-        try:
-            from src.integrations.market_calendar import is_nyse_open
-            nyse_closed = not is_nyse_open(target_date)
-            if nyse_closed:
-                logger.warning(f"NYSE holiday on {target_date} — futures/index/VIX/DXY rows not written")
-        except ImportError:
-            pass  # pandas_market_calendars not installed — skip holiday check
+        nyse_closed = not is_nyse_open(target_date)
+        session_keys = set(self._session_keys())
 
         logger.info(f"Fetching macro data for {target_date}...")
 
@@ -678,7 +722,7 @@ class OpenBBMarketService:
             if is_backfill and config.get('fetch_mode') == 'quote':
                 logger.info(f"  {key}: live-quote series, no history for {target_date} — skipped")
                 continue
-            if nyse_closed and self._closed_on_nyse_holiday(config):
+            if key in session_keys or (nyse_closed and key in UNSETTLED_KEYS):
                 continue
 
             try:
@@ -779,43 +823,40 @@ class OpenBBMarketService:
             return False
 
     # ------------------------------------------------------------------
-    # Holiday rule, ECB FX, settlement refresh
+    # ECB FX, session closes
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _closed_on_nyse_holiday(config: Dict[str, Any]) -> bool:
-        """True for Yahoo keys with no session on an NYSE holiday (futures, indices, VIX, DXY)."""
-        return ('symbol' in config and 'fred_series' not in config
-                and not config['symbol'].endswith('=X')
-                and config.get('fetch_category') != 'crypto')
-
-    def _refreshable_keys(self) -> List[str]:
-        """US Yahoo daily keys whose history holds the definitive close (settlement refresh scope)."""
+    def _session_keys(self) -> List[str]:
+        """US Yahoo keys that close with a New York session: futures, indices, VIX, DXY."""
         return [
             key for key, cfg in self.MACRO_INDICATORS.items()
             if 'symbol' in cfg and 'fred_series' not in cfg
             and cfg.get('country_code', 'US') == 'US'
             and cfg.get('fetch_category') not in ('ecb', 'crypto')
             and cfg.get('fetch_mode') != 'quote'
-            and key not in REFRESH_EXCLUDED_KEYS
+            and key not in UNSETTLED_KEYS
         ]
 
-    def _upsert_rows_and_recompute(self, key: str, rows: Dict[date, float]) -> None:
+    def _upsert_rows_and_recompute(self, key: str, rows: Dict[date, float],
+                                   ratios: Optional[Dict[date, float]] = None) -> None:
         """Upsert several dates of one US key and recompute its derived columns from the earliest.
 
         Recomputing from the earliest written date (not row by row) keeps the windows of
         every later row right when a date is inserted mid-history.
+        `ratios`: futures sessions on which the contract changed (see roll_ratio()).
         """
         cfg = self.MACRO_INDICATORS[key]
         with self.db.get_connection() as conn:
             with conn.cursor() as cur:
                 for d, value in sorted(rows.items()):
                     cur.execute("""
-                        INSERT INTO macro_indicators (date, indicator_key, value, unit, category, country_code)
-                        VALUES (%s, %s, %s, %s, %s, 'US')
+                        INSERT INTO macro_indicators
+                            (date, indicator_key, value, unit, category, country_code, read_at, roll_ratio)
+                        VALUES (%s, %s, %s, %s, %s, 'US', NOW(), %s)
                         ON CONFLICT (date, indicator_key)
-                        DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
-                    """, (d, key, value, cfg['unit'], cfg['category']))
+                        DO UPDATE SET value = EXCLUDED.value, read_at = EXCLUDED.read_at,
+                                      roll_ratio = EXCLUDED.roll_ratio
+                    """, (d, key, value, cfg['unit'], cfg['category'], (ratios or {}).get(d)))
                 self._recompute_derived_columns(cur, indicator_key=key, country_code='US', since=min(rows))
 
     def _save_ecb_fx(self, target_date: date, sessions: int = 5) -> bool:
@@ -875,61 +916,89 @@ class OpenBBMarketService:
                 out[ts.date()] = value
         return out
 
-    def _stored_values(self, key: str, dates: List[date]) -> Dict[date, float]:
+    def _stored_values(self, key: str, dates: List[date]) -> Dict[date, tuple]:
+        """{date: (value, read_at)} of the stored rows."""
         with self.db.get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT date, value FROM macro_indicators "
+                    "SELECT date, value, read_at FROM macro_indicators "
                     "WHERE indicator_key = %s AND country_code = 'US' AND date = ANY(%s)",
                     (key, dates),
                 )
-                return {d: float(v) for d, v in cur.fetchall()}
+                return {d: (float(v), read_at) for d, v, read_at in cur.fetchall()}
 
-    def refresh_recent_sessions(self, target_date: date, lookback: int = 3,
-                                mode: str = 'log') -> List['RefreshChange']:
-        """Re-save the last `lookback` sessions before target_date from Yahoo history.
+    def settle_sessions(self, target_date: date, lookback: int = 3, dry_run: bool = False) -> SettleResult:
+        """Store the final close of the last `lookback` NYSE sessions up to target_date.
 
-        The evening run reads futures while the next Globex session is already trading,
-        so its row can hold next-session ticks. A day later Yahoo history holds the frozen
-        settlement; this step makes the stored row equal to it. mode: 'off' | 'log' | 'write'.
+        Only writer of the keys in _session_keys(). A session is stored only when it is final
+        (market_calendar.session_is_final), so no reader ever sees a price that still moves.
+        Missing rows are inserted and rows read too early are replaced, whatever the difference.
+        A final row that Yahoo now shows differently is kept and reported in the run summary.
         """
-        if mode not in REFRESH_MODES:
-            raise ValueError(f"refresh mode must be one of {REFRESH_MODES}")
-        if mode == 'off':
-            return []
-        changes: List[RefreshChange] = []
-        for key in self._refreshable_keys():
+        start = target_date - timedelta(days=2 * lookback + 10)
+        sessions = [d for d in nyse_sessions(start, target_date) if session_is_final(d)]
+        result = SettleResult()
+        if not sessions:
+            return result
+        for key in self._session_keys():
             symbol = self.MACRO_INDICATORS[key]['symbol']
             try:
-                closes = self._yf_daily_closes(symbol, target_date - timedelta(days=10),
-                                               target_date - timedelta(days=1))
+                bars = self._yf_daily_closes(symbol, start, target_date)
+                closes = {d: bars[d] for d in sessions if d in bars}
+                recent = sessions[-lookback:]
+                stored = self._stored_values(key, recent)
+                changes = [c for d in recent if d in closes
+                           and (c := settle_decision(key, d, closes[d], *stored.get(d, (None, None))))]
+                write = {c.date: c.new_value for c in changes if c.action != 'revised'}
+                if write and not dry_run:
+                    ratios = self._roll_ratios(symbol, closes, write) if symbol.endswith('=F') else {}
+                    self._upsert_rows_and_recompute(key, write, ratios)
+                newest = max([*stored, *write], default=None)
+                if newest != sessions[-1]:
+                    result.missing.append(key)
+                if newest and not dry_run:
+                    staleness = (target_date - newest).days
+                    self._upsert_indicator_metadata(
+                        key=key, frequency='daily', last_updated=newest, last_source='yfinance',
+                        is_stale=staleness > 1, staleness_days=staleness,
+                        fetch_attempted=True, fetch_succeeded=bool(closes),
+                    )
             except Exception as e:
-                logger.error(f"[refresh] {key} ({symbol}) history failed: {type(e).__name__}: {e}")
+                logger.error(f"[settle] {key} ({symbol}) failed: {type(e).__name__}: {e}")
+                result.missing.append(key)
                 continue
-            sessions = sorted(d for d in closes if d.weekday() < 5)[-lookback:]
-            if not sessions:
-                logger.warning(f"[refresh] {key} ({symbol}): no history before {target_date}")
-                continue
-            stored = self._stored_values(key, sessions)
-            key_changes = [c for c in (refresh_decision(key, d, stored.get(d), closes[d]) for d in sessions) if c]
-            for c in key_changes:
-                if c.action == 'skip_outlier':
-                    logger.warning(f"[refresh] skip_outlier {key} {c.date} {c.old_value}→{c.new_value} (>{REFRESH_MAX_REL_CHANGE:.0%})")
-                else:
-                    verb = 'would ' + c.action if mode == 'log' else c.action
-                    logger.info(f"[refresh] {verb} {key} {c.date} {c.old_value}→{c.new_value}")
-            to_write = {c.date: c.new_value for c in key_changes if c.action != 'skip_outlier'}
-            if mode == 'write' and to_write:
-                try:
-                    self._upsert_rows_and_recompute(key, to_write)
-                except Exception as e:
-                    logger.error(f"[refresh] writing {key} failed: {e}")
-                    continue
-            changes.extend(key_changes)
-        n = sum(1 for c in changes if c.action != 'skip_outlier')
-        logger.info(f"[refresh] mode={mode}: {n} rows {'would change' if mode == 'log' else 'changed'}, "
-                    f"{len(changes) - n} outliers skipped")
-        return changes
+            for c in changes:
+                if c.action == 'revised':
+                    report_run_warning("Final market value revised by Yahoo, not written",
+                                       f"{key} {c.date}: stored {c.old_value}, now {c.new_value}")
+                elif c.action != 'confirm':
+                    logger.info(f"[settle] {'would ' if dry_run else ''}{c.action} {key} {c.date} "
+                                f"{c.old_value}→{c.new_value}")
+            result.changes.extend(changes)
+        counts = Counter(c.action for c in result.changes)
+        logger.info(f"[settle] sessions {sessions[-lookback:][0]}..{sessions[-1]}{' (dry run)' if dry_run else ''}: "
+                    f"{dict(counts) or 'nothing to change'}, missing {result.missing or 'none'}")
+        return result
+
+    def _roll_ratios(self, symbol: str, closes: Dict[date, float], sessions: Iterable[date]) -> Dict[date, float]:
+        """Contract changes among `sessions`, each contract downloaded once."""
+        @lru_cache(maxsize=None)
+        def contract_closes(name: str) -> Dict[date, float]:
+            return self._yf_daily_closes(name, min(closes), max(closes))
+
+        ratios = {}
+        yf_logger = logging.getLogger('yfinance')
+        level = yf_logger.level
+        yf_logger.setLevel(logging.CRITICAL)  # expired and unlisted months are expected here
+        try:
+            for d in sorted(sessions):
+                ratio = roll_ratio(symbol, closes, d, contract_closes)
+                if ratio is not None:
+                    logger.info(f"[settle] {symbol}: new contract on {d}, ratio {ratio:.4f}")
+                    ratios[d] = round(ratio, 8)
+        finally:
+            yf_logger.setLevel(level)
+        return ratios
 
     def _fetch_indicator_openbb(
         self,
@@ -1819,47 +1888,6 @@ class OpenBBMarketService:
         # Fallback: use the series ID itself (for removed/unknown series)
         return fred_series
 
-    def _fetch_macro_fallback(self, target_date: date) -> bool:
-        """
-        Full fallback method using only yfinance.
-
-        Args:
-            target_date: Date to fetch data for
-
-        Returns:
-            True if successful, False otherwise
-        """
-        try:
-            import yfinance as yf
-            logger.info("Using yfinance-only fallback for macro data")
-
-            success_count = 0
-            for key, config in self.MACRO_INDICATORS.items():
-                if 'symbol' not in config:
-                    continue
-
-                try:
-                    ticker = yf.Ticker(config['symbol'])
-                    hist = ticker.history(period='5d')
-                    if not hist.empty:
-                        value = float(hist['Close'].iloc[-1])
-                        self._save_macro_indicator(
-                            target_date, key, value,
-                            config['unit'], config['category'],
-                            country_code=config.get('country_code', 'US'),
-                        )
-                        success_count += 1
-                        logger.debug(f"  {key}: {value}")
-                    time.sleep(0.3)
-                except Exception as e:
-                    logger.debug(f"yfinance fallback failed for {key}: {e}")
-
-            return success_count > 0
-
-        except ImportError:
-            logger.error("yfinance not available")
-            return False
-
     def get_macro_context_text(self, target_date: Optional[date] = None, country_code: str = 'US') -> str:
         """
         Format macro indicators for LLM prompt injection.
@@ -1874,28 +1902,19 @@ class OpenBBMarketService:
         Returns:
             Formatted text for LLM prompt
         """
-        from datetime import timedelta as _td
         target_date = target_date or date.today()
-        indicators = self._get_macro_indicators(target_date, country_code)
-        weekend_note = None
-
-        # No data for target_date: look back up to 5 days for the most recent available record.
-        # Handles weekends, NYSE holidays, and morning reports before the evening fetch runs.
-        if not indicators:
-            for offset in range(1, 6):
-                fallback_date = target_date - _td(days=offset)
-                indicators = self._get_macro_indicators(fallback_date, country_code)
-                if indicators:
-                    weekend_note = (
-                        f"[No market data for {target_date} — using most recent available: {fallback_date}. "
-                        "DoD changes reflect that session.]"
-                    )
-                    logger.info(f"Data fallback: using macro data from {fallback_date} (requested {target_date})")
-                    target_date = fallback_date
-                    break
-
+        indicators = self.db.get_latest_macro_rows(target_date, country_code)
         if not indicators:
             return ""
+
+        session = latest_session(indicators)
+        weekend_note = None
+        if session != target_date:
+            weekend_note = (
+                f"[No market data for {target_date} — using most recent available: {session}. "
+                "DoD changes reflect that session.]"
+            )
+            logger.info(f"Data fallback: using macro data from {session} (requested {target_date})")
 
         # Load metadata for all indicators (freshness, delta_type derivation)
         metadata_dict = {}
@@ -1918,18 +1937,13 @@ class OpenBBMarketService:
             logger.warning(f"Failed to load macro_indicator_metadata: {e}")
             metadata_dict = {}
 
-        # Get previous day for change calculation
-        yesterday = target_date - timedelta(days=1)
-        prev_indicators = self._get_macro_indicators(yesterday)
-        prev_map = {i['indicator_key']: i['value'] for i in prev_indicators}
-
         def format_value(ind: Dict) -> str:
             """Format value with change indicator and delta_type annotation."""
             key = ind['indicator_key']
             value = float(ind['value'])
             unit = ind['unit'] or ''
 
-            prev_value = prev_map.get(key)
+            prev_value = ind.get('previous_value')
             if prev_value and prev_value != 0:
                 change = ((value - float(prev_value)) / float(prev_value)) * 100
                 emoji = "" if abs(change) < 0.1 else ("" if change > 0 else "")
@@ -1948,7 +1962,7 @@ class OpenBBMarketService:
             }.get(freq, 'N/A')
 
             # Add freshness note for stale indicators
-            freshness_note = ""
+            freshness_note = f" [{ind['date']:%d/%m}]" if ind['date'] != session else ""
             if metadata.get('is_stale'):
                 last_updated = metadata.get('last_updated')
                 if last_updated:
@@ -2038,7 +2052,7 @@ class OpenBBMarketService:
 
         # Build context text
         lines = [
-            f"=== MACROECONOMIC CONTEXT ({target_date.strftime('%d/%m/%Y')}) ===",
+            f"=== MACROECONOMIC CONTEXT ({session.strftime('%d/%m/%Y')}) ===",
             "(Use this data to correlate geopolitical events with market movements)",
             ""
         ]
@@ -2487,23 +2501,19 @@ class OpenBBMarketService:
         try:
             with self.db.get_connection() as conn:
                 with conn.cursor() as cur:
-                    # Step 1: upsert with previous_value
+                    # Step 1: upsert
                     cur.execute("""
                         INSERT INTO macro_indicators
-                            (date, indicator_key, value, unit, category, country_code, previous_value)
-                        VALUES (%s, %s, %s, %s, %s, %s,
-                            (SELECT value FROM macro_indicators
-                             WHERE indicator_key = %s AND date < %s
-                             ORDER BY date DESC LIMIT 1))
+                            (date, indicator_key, value, unit, category, country_code, read_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, NOW())
                         ON CONFLICT (date, indicator_key)
                         DO UPDATE SET
                             value = EXCLUDED.value,
                             country_code = EXCLUDED.country_code,
-                            previous_value = EXCLUDED.previous_value,
-                            updated_at = NOW()
-                    """, (target_date, key, value, unit, category, country_code, key, target_date))
+                            read_at = EXCLUDED.read_at
+                    """, (target_date, key, value, unit, category, country_code))
 
-                    # Step 2: recompute previous_value + derived context columns for this row.
+                    # Step 2: compute previous_value + derived context columns for this row.
                     # Reuses the shared recompute logic (single source of truth) so a live
                     # append and a historical/backfill recompute produce identical results.
                     self._recompute_derived_columns(
@@ -2535,6 +2545,9 @@ class OpenBBMarketService:
         windows (LIMIT 7/30, OFFSET 6/29) of every *subsequent* row and invalidates
         their previous_value. Only a pass over the affected rows restores consistency.
 
+        Futures: earlier values are put on the contract of the row (macro_roll_factor), so a
+        contract change is not read as a price move. `value` itself is never changed.
+
         Scope filters (all optional, ANDed). Operates on the caller's cursor — the
         caller owns the transaction. Only derived columns are written; value / date /
         indicator_key are never modified. Returns the number of rows updated.
@@ -2559,14 +2572,16 @@ class OpenBBMarketService:
             UPDATE macro_indicators mi
             SET
                 previous_value = (
-                    SELECT p.value FROM macro_indicators p
+                    SELECT p.value * macro_roll_factor(mi.indicator_key, mi.country_code, p.date, mi.date)
+                    FROM macro_indicators p
                     WHERE p.indicator_key = mi.indicator_key AND p.country_code = mi.country_code
                       AND p.date < mi.date
                     ORDER BY p.date DESC LIMIT 1
                 ),
                 ma_7d = (
                     SELECT AVG(h.value) FROM (
-                        SELECT value FROM macro_indicators
+                        SELECT value * macro_roll_factor(mi.indicator_key, mi.country_code, date, mi.date) AS value
+                        FROM macro_indicators
                         WHERE indicator_key = mi.indicator_key AND country_code = mi.country_code
                           AND date <= mi.date
                         ORDER BY date DESC LIMIT 7
@@ -2574,7 +2589,8 @@ class OpenBBMarketService:
                 ),
                 ma_30d = (
                     SELECT AVG(h.value) FROM (
-                        SELECT value FROM macro_indicators
+                        SELECT value * macro_roll_factor(mi.indicator_key, mi.country_code, date, mi.date) AS value
+                        FROM macro_indicators
                         WHERE indicator_key = mi.indicator_key AND country_code = mi.country_code
                           AND date <= mi.date
                         ORDER BY date DESC LIMIT 30
@@ -2582,7 +2598,8 @@ class OpenBBMarketService:
                 ),
                 std_30d = (
                     SELECT STDDEV_POP(h.value) FROM (
-                        SELECT value FROM macro_indicators
+                        SELECT value * macro_roll_factor(mi.indicator_key, mi.country_code, date, mi.date) AS value
+                        FROM macro_indicators
                         WHERE indicator_key = mi.indicator_key AND country_code = mi.country_code
                           AND date <= mi.date
                         ORDER BY date DESC LIMIT 30
@@ -2593,7 +2610,8 @@ class OpenBBMarketService:
                            THEN ROUND(((mi.value - v7) / ABS(v7) * 100)::NUMERIC, 4)
                            ELSE NULL END
                     FROM (
-                        SELECT value AS v7 FROM macro_indicators
+                        SELECT value * macro_roll_factor(mi.indicator_key, mi.country_code, date, mi.date) AS v7
+                        FROM macro_indicators
                         WHERE indicator_key = mi.indicator_key AND country_code = mi.country_code
                           AND date < mi.date
                         ORDER BY date DESC LIMIT 1 OFFSET 6
@@ -2604,7 +2622,8 @@ class OpenBBMarketService:
                            THEN ROUND(((mi.value - v30) / ABS(v30) * 100)::NUMERIC, 4)
                            ELSE NULL END
                     FROM (
-                        SELECT value AS v30 FROM macro_indicators
+                        SELECT value * macro_roll_factor(mi.indicator_key, mi.country_code, date, mi.date) AS v30
+                        FROM macro_indicators
                         WHERE indicator_key = mi.indicator_key AND country_code = mi.country_code
                           AND date < mi.date
                         ORDER BY date DESC LIMIT 1 OFFSET 29
@@ -2615,7 +2634,8 @@ class OpenBBMarketService:
                         (COUNT(*) FILTER (WHERE h.value <= mi.value)::NUMERIC
                          / NULLIF(COUNT(*), 0) * 100)::NUMERIC, 1)
                     FROM (
-                        SELECT value FROM macro_indicators
+                        SELECT value * macro_roll_factor(mi.indicator_key, mi.country_code, date, mi.date) AS value
+                        FROM macro_indicators
                         WHERE indicator_key = mi.indicator_key AND country_code = mi.country_code
                           AND date <= mi.date
                         ORDER BY date DESC LIMIT 30
@@ -2626,7 +2646,8 @@ class OpenBBMarketService:
                            THEN ROUND(((mi.value - v12) / ABS(v12) * 100)::NUMERIC, 4)
                            ELSE NULL END
                     FROM (
-                        SELECT value AS v12 FROM macro_indicators
+                        SELECT value * macro_roll_factor(mi.indicator_key, mi.country_code, date, mi.date) AS v12
+                        FROM macro_indicators
                         WHERE indicator_key = mi.indicator_key AND country_code = mi.country_code
                           AND date < mi.date
                         ORDER BY date DESC LIMIT 1 OFFSET 11
@@ -2635,42 +2656,6 @@ class OpenBBMarketService:
             WHERE TRUE{where_sql}
         """, params)
         return cur.rowcount
-
-    def _get_macro_indicators(self, target_date: date, country_code: str = 'US') -> List[Dict[str, Any]]:
-        """Get macro indicators for date, filtered by country_code (default 'US' = global)."""
-        try:
-            with self.db.get_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("""
-                        SELECT indicator_key, value, unit, category,
-                               ma_7d, ma_30d, std_30d,
-                               pct_change_7d, pct_change_30d, percentile_rank_30d,
-                               pct_change_12m
-                        FROM macro_indicators
-                        WHERE date = %s
-                          AND country_code = %s
-                        ORDER BY category, indicator_key
-                    """, (target_date, country_code))
-
-                    return [
-                        {
-                            'indicator_key': row[0],
-                            'value': row[1],
-                            'unit': row[2],
-                            'category': row[3],
-                            'ma_7d': row[4],
-                            'ma_30d': row[5],
-                            'std_30d': row[6],
-                            'pct_change_7d': row[7],
-                            'pct_change_30d': row[8],
-                            'percentile_rank_30d': row[9],
-                            'pct_change_12m': row[10],
-                        }
-                        for row in cur.fetchall()
-                    ]
-        except Exception as e:
-            logger.error(f"Error getting macro indicators: {e}")
-            return []
 
     def _save_market_data(self, data: Dict[str, Any]) -> bool:
         """Save market data to existing market_data table."""

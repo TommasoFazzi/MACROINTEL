@@ -141,11 +141,9 @@ DEFAULT_STEPS = [
         # "free(): invalid pointer"). Ingestion is idempotent (dedup), so retry once.
         retries_on_crash=1,
     ),
-    # market_data step removed: market data is now fetched by the evening workflow
-    # (.github/workflows/evening_market_fetch.yml) at 23:00 UTC Mon-Fri — after NYSE close
-    # (21:00), FX NY close (~22:00) and the FRED US_HY_SPREAD publish (~22:30), so the values
-    # are definitive rather than intraday. Morning report reads from DB (previous evening's
-    # data) via get_macro_context_text fallback.
+    # Market data: FRED, ECB and crypto come from the evening workflow (evening_market_fetch.yml).
+    # Session closes (futures, indices, VIX, DXY) are final only after midnight in New York: the
+    # market_close step stores them right before the report.
     PipelineStep(
         name="nlp_processing",
         command="python scripts/process_nlp.py",
@@ -196,6 +194,13 @@ DEFAULT_STEPS = [
         description="Refresh bridge + intelligence scores + invalida cache mappa",
         timeout_seconds=120,  # 2 min
         continue_on_failure=True  # Map enrichment, non blocca il report
+    ),
+    PipelineStep(
+        name="market_close",
+        command="python scripts/fetch_daily_market_data.py --settle-only",
+        description="Chiusure definitive dell'ultima seduta (futures, indici, VIX, DXY)",
+        timeout_seconds=300,  # about 30 s: 13 series plus the single futures contracts
+        continue_on_failure=True  # The report then uses the previous final closes, with their date
     ),
     PipelineStep(
         name="generate_report",
@@ -859,7 +864,7 @@ Examples:
     python scripts/daily_pipeline.py --verbose    # Log DEBUG
     python scripts/daily_pipeline.py --skip-weekly # Salta weekly/monthly
 
-Steps (see DEFAULT_STEPS — market data is NOT here, it runs in the evening workflow):
+Steps (see DEFAULT_STEPS; FRED, ECB and crypto are fetched by the evening workflow):
      1. ingestion              - Fetch RSS feeds
      2. nlp_processing         - NLP processing
      3. load_to_database       - Load to database
@@ -868,10 +873,11 @@ Steps (see DEFAULT_STEPS — market data is NOT here, it runs in the evening wor
      6. entity_extraction      - Entity extraction
      7. geocoding              - GeoNames + Gemini + Photon
      8. refresh_map_data       - Refresh map + intelligence scores
-     9. generate_report        - Generate daily report
-    10. generate_romania_report- Romania daily report (only if enabled in config/verticals.yaml)
-    11. storyline_shadow       - Affair cards + new storyline formation (shadow tables)
-    12. fact_register          - Register of dated facts (shadow tables)
+     9. market_close           - Final closes of the last session
+    10. generate_report        - Generate daily report
+    11. generate_romania_report- Romania daily report (only if enabled in config/verticals.yaml)
+    12. storyline_shadow       - Affair cards + new storyline formation (shadow tables)
+    13. fact_register          - Register of dated facts (shadow tables)
     Conditional: weekly_report (Sundays), monthly_recap (after 4 weekly reports)
         """
     )

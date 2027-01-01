@@ -10,11 +10,13 @@ Usage:
     from src.integrations.market_calendar import fetch_mode, is_nyse_open, last_nyse_trading_day, get_market_close_date
 """
 from datetime import date, datetime, time as dtime, timedelta, timezone
-from typing import Optional
+from typing import List, Optional
+from zoneinfo import ZoneInfo
 
 # NYSE closes at 16:00 ET = 21:00 UTC (summer EDT). Using 21:00 UTC as the cutoff:
 # any fetch after this hour has access to today's closing data.
 _NYSE_CLOSE_UTC = dtime(21, 0)
+_NEW_YORK = ZoneInfo('America/New_York')
 
 import pandas_market_calendars as mcal
 
@@ -28,6 +30,22 @@ def is_nyse_open(target_date: date) -> bool:
         end_date=target_date.strftime('%Y-%m-%d'),
     )
     return not schedule.empty
+
+
+def nyse_sessions(start: date, end: date) -> List[date]:
+    """NYSE trading days in [start, end], oldest first."""
+    schedule = _NYSE.schedule(start_date=start.isoformat(), end_date=end.isoformat())
+    return [ts.date() for ts in schedule.index]
+
+
+def session_is_final(session: date, read_at: Optional[datetime] = None) -> bool:
+    """True when a Yahoo daily close of `session` read at `read_at` (default: now) can no longer move.
+
+    Futures reopen at 18:00 in New York and Yahoo keeps writing the new trades into the bar of the
+    day until midnight there. Measured on 60 evening runs: read before midnight almost every
+    futures close was wrong, read after it none was.
+    """
+    return (read_at or datetime.now(timezone.utc)).astimezone(_NEW_YORK).date() > session
 
 
 def last_nyse_trading_day(before: date) -> Optional[date]:

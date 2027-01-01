@@ -184,6 +184,8 @@ The **OntologyManager** (`src/knowledge/ontology_manager.py`) loads `config/asse
 
 - `051_fact_register.sql` — `facts` (text, `event_date` with precision or NULL, `first_reported`, `claimed_by`, `corrects`, `vector(384)`), `fact_articles` (sources; `other_affair`), `fact_read_articles`. Written only by `scripts/fact_register.py`; nothing reads them yet, not exposed to Oracle. Idempotent, additive.
   - Rollback: `051_fact_register_rollback.sql` (lossy: about $0.10 per 1,000 articles to extract again).
+- `052_macro_final_values.sql` — `macro_indicators.read_at` (when the value was read; NULL = older rows, unknown), `macro_indicators.roll_ratio` (first session of a new futures contract: previous close of the new contract / of the old one) and the function `macro_roll_factor(key, country, from, to)` used by the derived columns. Without ratios the derived columns are identical to before (checked on 7,284 rows).
+  - Rollback: `052_macro_final_values_rollback.sql`, only after deploying the previous code.
 
 ### Ingestion Freshness (2026-10-26)
 
@@ -238,6 +240,7 @@ Migrations applied to the Hetzner production database (as of 2026-03-24):
   → 049 (ingestion_seen_links — additive, no dependencies)
   → 050 (affair cards + shadow storylines — additive, depends only on articles)
   → 051 (register of dated facts — additive, depends only on articles)
+  → 052 (final macro values and contract changes — additive, depends on macro_indicators)
 ```
 
 Run a single migration:

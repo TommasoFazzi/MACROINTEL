@@ -1,6 +1,6 @@
 # Daily Pipeline Architecture
 
-Orchestrated by `scripts/daily_pipeline.py`. Triggered daily at 08:00 UTC via GitHub Actions (`.github/workflows/pipeline.yml`). Market data is fetched by a separate evening workflow (`evening_market_fetch.yml`, 21:30 UTC Mon–Fri, post-NYSE close) — morning reports read the previous session's close.
+Orchestrated by `scripts/daily_pipeline.py`. Triggered daily at 08:00 UTC via GitHub Actions (`.github/workflows/pipeline.yml`). FRED, ECB and crypto data come from a separate evening workflow (`evening_market_fetch.yml`, 23:00 UTC Mon–Fri); session closes are stored by step 9, when they are final.
 
 ## 11-Step Flow
 
@@ -79,26 +79,33 @@ flowchart TD
 
     S8 --> S9
 
-    S9["**Step 9: Generate Report**
+    S9["**Step 9: Market Close** ⚠️ continue_on_failure
+    scripts/fetch_daily_market_data.py --settle-only
+    Final closes of the last session: futures, indices, VIX, DXY
+    timeout: 300s"]
+
+    S9 --> S10
+
+    S10["**Step 10: Generate Report**
     scripts/generate_report.py --macro-first --skip-article-signals
     2 LLM calls (see report generation flow below)
     timeout: 1800s"]
 
-    S9 --> S10
+    S10 --> S11
 
-    S10["**Step 10: Romania Report (disabled 2026-12-24)** ⚠️ continue_on_failure
+    S11["**Step 11: Romania Report (disabled 2026-12-24)** ⚠️ continue_on_failure
     scripts/generate_report.py --report-type romania-daily
     Romania relevance scoring + RO macro header + 1-hop graph expansion"]
 
-    S11["**Step 11: Storyline Shadow** ⚠️ continue_on_failure
+    S12["**Step 12: Storyline Shadow** ⚠️ continue_on_failure
     scripts/storyline_shadow.py
     Affair cards (T6) + new formation → storyline_shadow* tables, read by nothing yet"]
 
-    S12["**Step 12: Fact Register** ⚠️ continue_on_failure
+    S13["**Step 13: Fact Register** ⚠️ continue_on_failure
     scripts/fact_register.py
     Dated facts of each shadow storyline (T6) → facts* tables, read by nothing yet"]
 
-    S10 --> S11 --> S12 --> COND{Sunday?}
+    S11 --> S12 --> S13 --> COND{Sunday?}
     COND -- Yes --> WEEKLY["Weekly Report
     generate_weekly_report.py"]
     COND -- No --> DONE

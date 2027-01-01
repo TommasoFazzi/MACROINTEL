@@ -180,7 +180,6 @@ class OntologyManager:
     def screen_anomalies(
         self,
         indicators: List[Dict[str, Any]],
-        prev_indicators: Optional[List[Dict[str, Any]]] = None,
         top_n: int = 6,
         z_score_threshold: float = 1.5,
         metadata: Optional[Dict[str, Dict]] = None,
@@ -198,8 +197,6 @@ class OntologyManager:
         Args:
             indicators: List of dicts from macro_indicators table
                         (must have 'indicator_key', 'value', 'previous_value', 'category')
-            prev_indicators: Optional list of previous-day indicators, used for the delta only
-                             when an indicator has no 'previous_value'.
             top_n: Number of top movers to return (default: 6)
             z_score_threshold: Z-score threshold (reserved for future use)
             metadata: Optional {key: {staleness_days, expected_frequency, ...}}
@@ -211,14 +208,6 @@ class OntologyManager:
             List of dicts with keys: 'key', 'value', 'prev_value', 'delta_pct',
             'abs_delta', 'anomaly_score' sorted by anomaly_score descending.
         """
-        prev_map: Dict[str, float] = {}
-        if prev_indicators:
-            prev_map = {
-                i['indicator_key']: float(i['value'])
-                for i in prev_indicators
-                if i.get('value') is not None
-            }
-
         scored = []
         for ind in indicators:
             key = ind.get('indicator_key', '')
@@ -232,11 +221,7 @@ class OntologyManager:
             except (ValueError, TypeError):
                 continue
 
-            # The stored value is the real prior close. prev_indicators can hold the same
-            # session as indicators: in the morning both lookups fall back to last evening.
-            prev_value = ind.get('previous_value')
-            if prev_value is None:
-                prev_value = prev_map.get(key)
+            prev_value = ind.get('previous_value')  # the session before, same contract for futures
             if prev_value is None:
                 continue
 
