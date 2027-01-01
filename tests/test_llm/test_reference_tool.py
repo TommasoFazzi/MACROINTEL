@@ -290,10 +290,10 @@ class TestFormatSuccess:
         data = {"results": [
             {"iso3": "DEU", "name": "Germany", "indicator_code": "NGDP_RPCH",
              "indicator_name": "GDP growth", "year": 2025, "value": Decimal("1.2"),
-             "unit": "%", "vintage": "auto_202603"},
+             "unit": "%", "vintage": "2026-10"},
             {"iso3": "DEU", "name": "Germany", "indicator_code": "NGDP_RPCH",
              "indicator_name": "GDP growth", "year": 2026, "value": Decimal("1.8"),
-             "unit": "%", "vintage": "auto_202603"},
+             "unit": "%", "vintage": "2026-10"},
         ], "count": 2}
         metadata = {"lookup_type": "macro_forecast", "query": "DEU"}
         output = tool._format_success(data, metadata)
@@ -361,3 +361,21 @@ class TestFmtDecimal:
     def test_invalid_returns_str(self):
         result = _fmt_decimal("not_a_number", ".2f")
         assert result == "N/A" or result == "not_a_number"
+
+
+class TestCountryFigureYears:
+    def test_each_figure_shows_its_own_year(self, tool):
+        text = tool._format_country_profiles([{
+            "iso3": "ITA", "name": "Italy", "gdp_usd": Decimal("2300000000000"), "debt_to_gdp": Decimal("140.2"),
+            "figure_years": {"gdp_usd": 2025, "debt_to_gdp": 2022}}])
+        assert "GDP, US$ (2025): 2,300,000,000,000" in text
+        assert "Debito/GDP (2022): 140.2%" in text
+
+    def test_unknown_year_is_said_and_never_guessed(self, tool):
+        text = tool._format_country_profiles([{"iso3": "ITA", "name": "Italy", "inflation": Decimal("0"), "figure_years": {}}])
+        assert "Inflazione (year not recorded): 0.0%" in text
+
+    @pytest.mark.parametrize("lookup", ["country_profile", "country_by_name", "country_by_region"])
+    def test_every_country_lookup_reads_the_years(self, lookup):
+        sql = ReferenceTool.SAFE_QUERIES[lookup]["sql"]
+        assert "figure_years" in sql and "data_year" not in sql

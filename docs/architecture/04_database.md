@@ -181,8 +181,8 @@ erDiagram
         text iso3 PK
         text name
         float gdp_usd
-        text governance_score
-        jsonb indicators
+        float debt_to_gdp
+        jsonb figure_years "year of each figure"
     }
 
     sanctions_registry {
@@ -200,7 +200,7 @@ erDiagram
         text indicator
         int forecast_year
         float value
-        text vintage "IMF WEO edition"
+        text vintage "IMF edition, 2026-10"
         date loaded_at
     }
 

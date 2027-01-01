@@ -241,7 +241,7 @@ INSERT_SQL = """
 """
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Load UCDP GED conflict events")
     parser.add_argument('--dry-run', action='store_true', help='Count events without saving')
     parser.add_argument('--candidate', action='store_true',
@@ -254,7 +254,7 @@ def main():
     parser.add_argument('--end-date', type=str, metavar='YYYY-MM-DD',
                         help='Filter on date_end, inclusive (all versions)')
     parser.add_argument('--limit', type=int, help='Maximum events to fetch')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.candidate_version:
         if not CANDIDATE_VERSION_RE.match(args.candidate_version):

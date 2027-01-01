@@ -267,7 +267,7 @@ docker compose ps
 docker compose logs backend --tail 50
 ```
 
-**Scheduling:** Both workflows run inside a prebuilt image (`pipeline_image.yml` → `ghcr.io/tommasofazzi/macrointel-pipeline:stable`), so nothing is installed at run time. Test the image without running any step: `gh workflow run pipeline.yml -f check_only=true`. The pipeline runs on Hetzner via **GitHub Actions**: `pipeline.yml` (daily at 8:00 UTC + manual trigger) and `evening_market_fetch.yml` (23:00 UTC Mon–Fri). Deploy is triggered by push to `main` via `deploy.yml`; migrations via `migrate.yml`; LLM evals via `evals_fast.yml` (every PR, mocked) and `evals_nightly.yml` (real model).
+**Scheduling:** Both workflows run inside a prebuilt image (`pipeline_image.yml` → `ghcr.io/tommasofazzi/macrointel-pipeline:stable`), so nothing is installed at run time. Test the image without running any step: `gh workflow run pipeline.yml -f check_only=true`. The pipeline runs on Hetzner via **GitHub Actions**: `pipeline.yml` (daily at 8:00 UTC + manual trigger) and `evening_market_fetch.yml` (23:00 UTC Mon–Fri). Deploy is triggered by push to `main` via `deploy.yml`; migrations via `migrate.yml`; country data and IMF forecasts via `reference_data.yml` (3rd of each month); LLM evals via `evals_fast.yml` (every PR, mocked) and `evals_nightly.yml` (real model).
 
 ---
 
@@ -642,7 +642,7 @@ Mock HTTP with `responses`; mock datetime with `freezegun`; async tests with `py
 | `macro_indicators` | Daily macro series with derived columns (MA, σ, Δ, percentile rank) |
 | `macro_indicator_metadata` | Real data dates, staleness, reliability per indicator |
 | `macro_regime_history` | 60-day regime classification history (Strategic Intelligence Layer) |
-| `country_profiles` / `macro_forecasts` | Knowledge base: World Bank profiles, IMF WEO vintages |
+| `country_profiles` / `macro_forecasts` | Knowledge base: country profiles (World Bank, debt from the IMF), IMF forecasts by edition |
 | `v_sanctions_public` | PII-sanitized view over the OpenSanctions registry (Oracle-facing) |
 | `conflict_events` | UCDP conflict events (PostGIS, queried by SpatialTool) |
 | `trade_signals` | Extracted trade signals with intelligence scores |
