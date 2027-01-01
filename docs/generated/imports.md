@@ -32,6 +32,7 @@ flowchart LR
     ingestion --> utils
     integrations --> storage
     integrations --> utils
+    knowledge --> macro
     knowledge --> utils
     llm --> finance
     llm --> integrations
@@ -114,7 +115,7 @@ flowchart LR
 **src/finance** → `src/integrations`, `src/storage`, `src/utils`
 **src/ingestion** → `src/storage`, `src/utils`
 **src/integrations** → `src/storage`, `src/utils`
-**src/knowledge** → `src/utils`
+**src/knowledge** → `src/macro`, `src/utils`
 **src/llm** → `src/finance`, `src/integrations`, `src/knowledge`, `src/macro`, `src/nlp`, `src/services`, `src/storage`, `src/utils`
 **src/macro** → `src/storage`
 **src/nlp** → `src/llm`, `src/storage`, `src/utils`
