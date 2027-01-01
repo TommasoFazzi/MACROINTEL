@@ -133,22 +133,22 @@ def test_cite_or_omit_rule_in_v1_prompt():
 # macro snapshot
 # ---------------------------------------------------------------------------
 
-def test_macro_snapshot_is_json_safe_and_looks_back():
+def test_macro_snapshot_is_json_safe_and_dated():
     svc = MagicMock()
-    row = {"indicator_key": "BRENT", "value": Decimal("81.25"), "unit": "USD"}
-    svc._get_macro_indicators.side_effect = lambda d: [row] if d == date(2026, 10, 8) else []
+    row = {"indicator_key": "BRENT", "date": date(2026, 10, 8), "value": Decimal("81.25"), "unit": "USD"}
+    svc.db.get_latest_macro_rows.return_value = [row]
 
     snap = rg._capture_macro_snapshot(svc, date(2026, 10, 9))
 
     assert snap["requested_date"] == "2026-10-09"
     assert snap["target_date"] == "2026-10-08"
-    assert snap["rows"] == [{"indicator_key": "BRENT", "value": 81.25, "unit": "USD"}]
+    assert snap["rows"] == [{"indicator_key": "BRENT", "date": "2026-10-08", "value": 81.25, "unit": "USD"}]
     assert snap["captured_at"].endswith("+00:00")
 
 
 def test_macro_snapshot_empty_when_no_data():
     svc = MagicMock()
-    svc._get_macro_indicators.return_value = []
+    svc.db.get_latest_macro_rows.return_value = []
     snap = rg._capture_macro_snapshot(svc, date(2026, 10, 9))
     assert snap["rows"] == [] and snap["target_date"] is None
 

@@ -47,13 +47,13 @@ def service(mock_db):
 def sample_macro_indicators():
     """Sample macro indicator data."""
     return [
-        {'indicator_key': 'VIX', 'value': Decimal('18.50'), 'unit': 'Points', 'category': 'VOLATILITY'},
-        {'indicator_key': 'BRENT_OIL', 'value': Decimal('78.25'), 'unit': 'USD', 'category': 'COMMODITIES'},
-        {'indicator_key': 'US_10Y_YIELD', 'value': Decimal('4.25'), 'unit': '%', 'category': 'RATES'},
-        {'indicator_key': 'EUR_USD', 'value': Decimal('1.0850'), 'unit': 'Rate', 'category': 'FX'},
-        {'indicator_key': 'US_HY_SPREAD', 'value': Decimal('3.85'), 'unit': '%', 'category': 'CREDIT_RISK'},
-        {'indicator_key': 'INFLATION_EXPECTATION_5Y', 'value': Decimal('2.35'), 'unit': '%', 'category': 'INFLATION'},
-        {'indicator_key': 'CASS_FREIGHT_INDEX', 'value': Decimal('1.05'), 'unit': 'Index', 'category': 'SHIPPING'},
+        {'indicator_key': 'VIX', 'date': date(2026, 12, 30), 'previous_value': None, 'value': Decimal('18.50'), 'unit': 'Points', 'category': 'VOLATILITY'},
+        {'indicator_key': 'BRENT_OIL', 'date': date(2026, 12, 30), 'previous_value': None, 'value': Decimal('78.25'), 'unit': 'USD', 'category': 'COMMODITIES'},
+        {'indicator_key': 'US_10Y_YIELD', 'date': date(2026, 12, 30), 'previous_value': None, 'value': Decimal('4.25'), 'unit': '%', 'category': 'RATES'},
+        {'indicator_key': 'EUR_USD', 'date': date(2026, 12, 30), 'previous_value': None, 'value': Decimal('1.0850'), 'unit': 'Rate', 'category': 'FX'},
+        {'indicator_key': 'US_HY_SPREAD', 'date': date(2026, 12, 30), 'previous_value': None, 'value': Decimal('3.85'), 'unit': '%', 'category': 'CREDIT_RISK'},
+        {'indicator_key': 'INFLATION_EXPECTATION_5Y', 'date': date(2026, 12, 30), 'previous_value': None, 'value': Decimal('2.35'), 'unit': '%', 'category': 'INFLATION'},
+        {'indicator_key': 'CASS_FREIGHT_INDEX', 'date': date(2026, 12, 30), 'previous_value': None, 'value': Decimal('1.05'), 'unit': 'Index', 'category': 'SHIPPING'},
     ]
 
 
@@ -90,18 +90,17 @@ class TestMacroContext:
 
     def test_get_macro_context_text_formats_correctly(self, service, sample_macro_indicators):
         """Should format macro indicators into readable text."""
-        with patch.object(service, '_get_macro_indicators', return_value=sample_macro_indicators):
-            context = service.get_macro_context_text(date.today())
+        service.db.get_latest_macro_rows.return_value = sample_macro_indicators
+        context = service.get_macro_context_text(date.today())
 
-            assert 'MACROECONOMIC CONTEXT' in context
-            assert 'VIX' in context or 'VOLATILITY' in context
-            assert 'COMMODITIES' in context or 'OIL' in context
+        assert 'MACROECONOMIC CONTEXT' in context
+        assert 'VIX' in context or 'VOLATILITY' in context
+        assert 'COMMODITIES' in context or 'OIL' in context
 
     def test_get_macro_context_text_empty_when_no_data(self, service):
         """Should return empty string when no macro data available."""
-        with patch.object(service, '_get_macro_indicators', return_value=[]):
-            context = service.get_macro_context_text(date.today())
-            assert context == ""
+        service.db.get_latest_macro_rows.return_value = []
+        assert service.get_macro_context_text(date.today()) == ""
 
     def test_macro_indicators_config_has_required_keys(self, service):
         """Should have all required macro indicator configurations."""

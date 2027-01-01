@@ -9,7 +9,7 @@ import os
 import json
 import hashlib
 from typing import List, Dict, Any, Optional
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from contextlib import contextmanager
 
 import psycopg2
@@ -2782,6 +2782,33 @@ class DatabaseManager:
         ]
 
         return fused
+
+    # ===================================================================
+    # Macro indicators
+    # ===================================================================
+
+    def get_latest_macro_rows(self, as_of: date, country_code: str = 'US',
+                              lookback_days: int = 5) -> List[Dict[str, Any]]:
+        """Newest row of every macro indicator in the `lookback_days` before as_of, with its date.
+
+        Indicators are not all published on the same day (some FRED rates arrive a day later), so
+        reading one date for all of them loses the late ones. `previous_value` is the session before.
+        """
+        columns = ("indicator_key, date, value, previous_value, unit, category, ma_7d, ma_30d, std_30d, "
+                   "pct_change_7d, pct_change_30d, percentile_rank_30d, pct_change_12m")
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(f"""
+                    SELECT * FROM (
+                        SELECT DISTINCT ON (indicator_key) {columns}
+                        FROM macro_indicators
+                        WHERE country_code = %s AND date BETWEEN %s AND %s
+                        ORDER BY indicator_key, date DESC
+                    ) latest
+                    ORDER BY category, indicator_key
+                """, (country_code, as_of - timedelta(days=lookback_days), as_of))
+                names = [d[0] for d in cur.description]
+                return [dict(zip(names, row)) for row in cur.fetchall()]
 
     # ===================================================================
     # Oracle 2.0 — Query Logging
