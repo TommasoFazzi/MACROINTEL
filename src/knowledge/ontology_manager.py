@@ -24,34 +24,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
+from ..macro.materiality import change_pct, move_size
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
-
-# Soglie di materialità per categoria — allineate a src/macro/match_convergences.py
-# Usate in screen_anomalies() per normalizzare i delta e produrre un ranking
-# indipendente dalla scala dell'indicatore (VIX vs %, bps, ecc.).
-#
-# IMPORTANTE: per RATES e CREDIT_RISK le soglie sono in DELTA ASSOLUTO (pp/punti),
-# non in delta relativo %. Esempio: RATES=0.10 significa "10bp significativi".
-# Per queste categorie screen_anomalies() usa |value - prev_value| invece di delta%.
-# Per tutte le altre categorie usa il delta relativo % (standard).
-_MATERIALITY_SIGNIFICANT: Dict[str, float] = {
-    "RATES":       0.10,   # 10bp assoluti (delta pp)
-    "VOLATILITY":  3.0,    # 3 punti VIX (delta assoluto)
-    "COMMODITIES": 2.0,    # 2% relativo
-    "FX":          1.0,    # 1% relativo
-    "INDICES":     1.5,    # 1.5% relativo
-    "CREDIT_RISK": 0.15,   # 15bp assoluti (delta pp)
-    "INFLATION":   0.08,   # 8bp assoluti (delta pp)
-    "ECONOMY":     0.3,    # 0.3% relativo
-    "SHIPPING":    1.5,    # 1.5% relativo
-    "CRYPTO":      5.0,    # 5% relativo
-}
-_MATERIALITY_SIGNIFICANT_DEFAULT = 1.5
-
-# Categorie che usano delta assoluto (valore - prev_valore) invece del delta relativo %
-_ABSOLUTE_DELTA_CATEGORIES = {"RATES", "CREDIT_RISK", "INFLATION"}
 
 # Indicatori esclusi dai top movers (reliability='restricted' o segnale ambiguo)
 _EXCLUDED_FROM_TOP_MOVERS = {"USD_CNH"}
@@ -188,8 +164,8 @@ class OntologyManager:
         Data-driven anomaly screener: identifies the top movers from daily macro data.
 
         Phase 1 of the "Intelligence-Driven" funnel.
-        Scores each indicator as: abs(delta_pct) / materiality_significant[category]
-        so that a 3-point VIX move is not swamped by a 1% oil move in raw % terms.
+        Scores each indicator with materiality.move_size(): points for rates, spreads, inflation and
+        VIX, percent for the rest, divided by what is significant for its category.
 
         USD_CNH is excluded from top movers (reliability='restricted' — PBoC fixing
         distorts the signal; included in context text separately with a warning).
@@ -233,18 +209,11 @@ class OntologyManager:
             if prev_value == 0:
                 continue
 
-            delta_pct = ((value - prev_value) / abs(prev_value)) * 100
+            delta_pct = change_pct(value, prev_value)
             absolute_delta = value - prev_value
 
-            # Materiality-normalized anomaly score.
-            # RATES/CREDIT_RISK/INFLATION: threshold in absolute pp → use |value - prev|
-            # All others: threshold in relative % → use |delta_pct|
             category = ind.get('category', 'COMMODITIES')
-            mat_sig = _MATERIALITY_SIGNIFICANT.get(category, _MATERIALITY_SIGNIFICANT_DEFAULT)
-            if category in _ABSOLUTE_DELTA_CATEGORIES:
-                anomaly_score = abs(absolute_delta) / mat_sig
-            else:
-                anomaly_score = abs(delta_pct) / mat_sig
+            anomaly_score = move_size(category, value, prev_value)
 
             scored.append({
                 'key': key,

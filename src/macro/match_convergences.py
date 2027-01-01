@@ -10,7 +10,7 @@ Un pattern può attivarsi anche con movimenti moderati ma coordinati.
 Output: lista di ConvergenceMatch ordinata per confidence score (desc).
 
 Adattamenti rispetto al design originale (planning/Archivio/match_convergences.py):
-  - _get_category() usa KEY_CATEGORY hardcoded (la YAML non ha il campo category)
+  - la materialità arriva già calcolata (src/macro/materiality.py, categoria dal DB)
   - match_convergences() accetta metadata: Dict[str, Dict] pre-loaded (non DB call)
   - Staleness weight logic: indicatori troppo stale vengono ignorati o penalizzati
   - YAML path caricato internamente (config/macro_convergences.yaml)
@@ -26,70 +26,6 @@ from typing import Dict, List, Optional
 import yaml
 
 logger = logging.getLogger(__name__)
-
-# ---------------------------------------------------------------------------
-# Soglie di materialità per categoria (% delta assoluto)
-# Allineate alle SIGNAL MATERIALITY nel prompt macro
-# ---------------------------------------------------------------------------
-MATERIALITY = {
-    "RATES":       {"notable": 0.05, "significant": 0.10},   # punti % (5bp / 10bp)
-    "VOLATILITY":  {"notable": 1.0,  "significant": 3.0},    # punti VIX
-    "COMMODITIES": {"notable": 1.0,  "significant": 2.0},    # %
-    "FX":          {"notable": 0.5,  "significant": 1.0},    # %
-    "INDICES":     {"notable": 0.5,  "significant": 1.5},    # %
-    "CREDIT_RISK": {"notable": 0.05, "significant": 0.15},   # punti %
-    "INFLATION":   {"notable": 0.03, "significant": 0.08},   # punti %
-    "ECONOMY":     {"notable": 0.1,  "significant": 0.3},    # %
-    "SHIPPING":    {"notable": 0.5,  "significant": 1.5},    # %
-    "CRYPTO":      {"notable": 2.0,  "significant": 5.0},    # %
-}
-
-MATERIALITY_DEFAULT = {"notable": 0.5, "significant": 1.5}
-
-# Mappatura hardcoded indicatore → categoria (il YAML non ha il campo category)
-# Allineata con i valori in macro_indicators.category nel DB
-KEY_CATEGORY: Dict[str, str] = {
-    # RATES
-    "US_10Y_YIELD": "RATES",
-    "US_2Y_YIELD": "RATES",
-    "YIELD_CURVE_10Y_2Y": "RATES",
-    "REAL_RATE_10Y": "RATES",
-    "BREAKEVEN_10Y": "RATES",
-    "INFLATION_EXPECTATION_5Y": "INFLATION",
-    # VOLATILITY
-    "VIX": "VOLATILITY",
-    # COMMODITIES
-    "BRENT_OIL": "COMMODITIES",
-    "WTI_OIL": "COMMODITIES",
-    "NATURAL_GAS": "COMMODITIES",
-    "GOLD": "COMMODITIES",
-    "SILVER": "COMMODITIES",
-    "COPPER": "COMMODITIES",
-    "WHEAT": "COMMODITIES",
-    "NICKEL": "COMMODITIES",
-    "ALUMINUM": "COMMODITIES",
-    "URANIUM": "COMMODITIES",
-    # FX
-    "EUR_USD": "FX",
-    "USD_JPY": "FX",
-    "DOLLAR_INDEX": "FX",
-    "USD_CNY": "FX",
-    "USD_CNH": "FX",
-    "USD_GBP": "FX",
-    # INDICES
-    "SP500": "INDICES",
-    "NASDAQ": "INDICES",
-    # CREDIT_RISK
-    "US_HY_SPREAD": "CREDIT_RISK",
-    "FIN_STRESS_INDEX": "CREDIT_RISK",
-    # ECONOMY / INFLATION
-    "US_CPI": "INFLATION",
-    "US_UNEMPLOYMENT": "ECONOMY",
-    "US_INDUSTRIAL_PROD": "ECONOMY",
-    "CASS_FREIGHT_INDEX": "SHIPPING",
-    # CRYPTO
-    "BITCOIN": "CRYPTO",
-}
 
 # Staleness limits per frequenza (giorni)
 _STALE_MAX = {"daily": 2, "weekly": 10, "monthly": 45}
@@ -134,20 +70,6 @@ MIN_CONFIDENCE = 0.55
 # Core helpers
 # ---------------------------------------------------------------------------
 
-def _get_category(key: str) -> str:
-    """Recupera la categoria di un indicatore dalla mappa hardcoded."""
-    return KEY_CATEGORY.get(key, "COMMODITIES")
-
-
-def _materiality_level(delta_abs: float, category: str) -> str:
-    thresholds = MATERIALITY.get(category, MATERIALITY_DEFAULT)
-    if delta_abs < thresholds["notable"]:
-        return "noise"
-    if delta_abs < thresholds["significant"]:
-        return "notable"
-    return "significant"
-
-
 def _staleness_weight(key: str, metadata_dict: Dict[str, Dict]) -> tuple[float, Optional[str]]:
     """
     Restituisce (weight_multiplier, staleness_note).
@@ -175,6 +97,7 @@ def _staleness_weight(key: str, metadata_dict: Dict[str, Dict]) -> tuple[float, 
 def _score_convergence(
     convergence: dict,
     indicators_today: Dict[str, float],
+    materiality: Dict[str, str],
     metadata_dict: Dict[str, Dict],
 ) -> ConvergenceMatch:
     """
@@ -220,9 +143,7 @@ def _score_convergence(
             ))
             continue
 
-        category = _get_category(key)
-        delta_abs = abs(delta)
-        mat = _materiality_level(delta_abs, category)
+        mat = materiality.get(key, "noise")
 
         base_weight = 1.5 if mat == "significant" else 1.0
         effective_weight = base_weight * stale_mult
@@ -288,8 +209,8 @@ _YAML_PATH = Path(__file__).parent.parent.parent / "config" / "macro_convergence
 
 def match_convergences(
     indicators_today: Dict[str, float],
+    materiality: Dict[str, str],
     metadata: Dict[str, Dict],
-    ontology_mgr=None,  # reserved for future use; category uses KEY_CATEGORY
 ) -> List[ConvergenceMatch]:
     """
     Entry point principale.
@@ -299,11 +220,11 @@ def match_convergences(
     indicators_today : dict
         {INDICATOR_KEY: delta_pct} per TUTTI gli indicatori fetchati oggi.
         Esempio: {"VIX": +4.2, "US_HY_SPREAD": +0.08, "GOLD": -0.3, ...}
+    materiality : dict
+        {INDICATOR_KEY: "noise" | "notable" | "significant"}, da materiality.materiality_level().
     metadata : dict
         {INDICATOR_KEY: {staleness_days, expected_frequency, ...}}
         Caricato da macro_indicator_metadata nel DB.
-    ontology_mgr : OntologyManager, optional
-        Riservato per usi futuri. La categoria viene risolta da KEY_CATEGORY.
 
     Returns
     -------
@@ -326,7 +247,7 @@ def match_convergences(
 
     for conv_id, conv_data in convergences.items():
         conv_data["_id"] = conv_id
-        match = _score_convergence(conv_data, indicators_today, metadata)
+        match = _score_convergence(conv_data, indicators_today, materiality, metadata)
         results.append(match)
 
     results.sort(key=lambda m: (m.confidence, m.triggers_significant), reverse=True)

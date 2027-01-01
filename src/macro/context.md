@@ -10,11 +10,12 @@ Strato intermedio tra `src/integrations/openbb_service.py` (fetch dei dati macro
 
 ### Phase 3 (completata)
 
+- `materiality.py` — quanto è grande un movimento: uniche soglie per top movers, convergenze e segnali supply chain. `materiality_level(category, value, previous)`, `move_size()`, `change_pct()`. La categoria viene da `macro_indicators.category`
+
 - `match_convergences.py` — Pattern matching engine per convergenze multi-variato
-  - `match_convergences(indicators_today, metadata, ontology_mgr)` — entry point
+  - `match_convergences(indicators_today, materiality, metadata)` — entry point
   - Confronta TUTTI gli indicatori (non solo top movers) contro `config/macro_convergences.yaml`
   - **Staleness weight logic**: indicatori con `staleness_days > max_stale * 3` vengono ignorati (weight=0.0); `max_stale < staleness <= 3x max_stale` → weight=0.5. Senza questo, NICKEL (67d stale) contribuisce a `china_stress_global_slowdown` con peso pieno.
-  - Categorie hardcoded in `KEY_CATEGORY` (la YAML non ha il campo category)
   - `ConvergenceMatch` dataclass: `convergence_id`, `confidence`, `triggers_aligned`, `triggers_total`, `active` (True se confidence >= 0.55)
   - `TriggerResult` dataclass: trigger-level detail con `staleness_note` se penalizzato
 
@@ -77,7 +78,7 @@ Strato intermedio tra `src/integrations/openbb_service.py` (fetch dei dati macro
 - **Dipende da**: `config/macro_convergences.yaml`, `config/sc_sector_map.yaml` (entrambi devono esistere)
 
 ## Critical Pitfalls
-- `match_convergences.py` usa `KEY_CATEGORY` hardcoded, non l'OntologyManager — la YAML non ha il campo `category`
+- Le soglie di tassi, spread, inflazione e VIX sono in **punti**, le altre in %. Prima i punti venivano confrontati con variazioni percentuali: il tasso reale a 10 anni risultava "significant" quasi ogni giorno e accendeva settori e convergenze
 - Staleness weight a `0.0` fa sì che il trigger conti comunque nel **denominatore** (total_weight), abbassando la confidence — comportamento corretto: un trigger non disponibile non deve far sembrare la convergenza più forte
 - `build_sc_signals_context` logga un warning se il YAML non è trovato ma non crasha (returns `[]`, `""`)
 - NICKEL ha `staleness_days` tipicamente 45-70gg — con `max_stale=45` per `monthly`, viene penalizzato (weight=0.5) ma non ignorato; oltre i 135gg viene ignorato completamente

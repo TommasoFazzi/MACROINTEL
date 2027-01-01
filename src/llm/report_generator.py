@@ -1494,23 +1494,26 @@ Respond with JSON analysis following the full schema above:"""
         try:
             from src.macro.match_convergences import match_convergences
             from src.macro.build_sc_signals_context import build_sc_signals_context
+            from src.macro.materiality import change_pct, materiality_level
 
             if not indicators:
                 raise ValueError("No indicator data for Phase 3")
 
-            # {key: change % against the session before}, same contract for futures
+            # Change against the session before (same contract for futures) and how large it is
+            indicator_materiality: Dict[str, str] = {}
             for ind in indicators:
                 key, value = ind['indicator_key'], float(ind['value'])
                 p3.indicator_values[key] = value
                 if ind['previous_value']:
                     previous = float(ind['previous_value'])
-                    p3.indicators_delta[key] = (value - previous) / abs(previous) * 100
+                    p3.indicators_delta[key] = change_pct(value, previous)
+                    indicator_materiality[key] = materiality_level(ind['category'], value, previous)
 
             # Load metadata for staleness-aware convergence scoring
             p3.metadata = self._get_macro_metadata()
 
             # Convergence detection
-            convergence_results = match_convergences(p3.indicators_delta, p3.metadata, ontology_mgr)
+            convergence_results = match_convergences(p3.indicators_delta, indicator_materiality, p3.metadata)
             p3.active_convergences = [m for m in convergence_results if m.active]
 
             if p3.active_convergences:
@@ -1524,17 +1527,6 @@ Respond with JSON analysis following the full schema above:"""
                 )
             else:
                 logger.info("[Phase3] Nessuna convergenza attiva oggi")
-
-            # SC signals — materiality map from indicator deltas
-            indicator_materiality: Dict[str, str] = {}
-            for ind in indicators:
-                key = ind.get('indicator_key', '')
-                delta = p3.indicators_delta.get(key)
-                if delta is None:
-                    continue
-                from src.macro.match_convergences import _get_category, _materiality_level
-                cat = _get_category(key)
-                indicator_materiality[key] = _materiality_level(abs(delta), cat)
 
             p3.sc_signals, p3.sc_prompt_block = build_sc_signals_context(
                 p3.indicators_delta,
