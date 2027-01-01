@@ -109,7 +109,7 @@ class ReferenceTool(BaseTool):
                 SELECT iso3, iso2, name, capital, region, income_group,
                        population, gdp_usd, gdp_per_capita, gdp_growth,
                        inflation, unemployment, debt_to_gdp,
-                       current_account_pct, governance_score, data_year
+                       current_account_pct, governance_score, figure_years
                 FROM country_profiles WHERE iso3 = %(query)s
             """,
             "description": "Country profile by ISO3 code",
@@ -119,7 +119,7 @@ class ReferenceTool(BaseTool):
                 SELECT iso3, iso2, name, capital, region, income_group,
                        population, gdp_usd, gdp_per_capita, gdp_growth,
                        inflation, unemployment, debt_to_gdp,
-                       current_account_pct, governance_score, data_year
+                       current_account_pct, governance_score, figure_years
                 FROM country_profiles
                 WHERE name ILIKE %(query)s OR name ILIKE %(query_fuzzy)s
                 ORDER BY name LIMIT 10
@@ -129,7 +129,7 @@ class ReferenceTool(BaseTool):
         "country_by_region": {
             "sql": """
                 SELECT iso3, name, population, gdp_usd, gdp_per_capita,
-                       gdp_growth, inflation, income_group
+                       gdp_growth, inflation, income_group, figure_years
                 FROM country_profiles
                 WHERE region ILIKE %(query)s
                 ORDER BY gdp_usd DESC NULLS LAST LIMIT 30
@@ -305,20 +305,11 @@ class ReferenceTool(BaseTool):
                 parts.append(f"Regione: {r['region']}")
             if r.get('income_group'):
                 parts.append(f"Income: {r['income_group']}")
-            if r.get('population'):
-                parts.append(f"Popolazione: {r['population']:,}")
-            if r.get('gdp_usd'):
-                parts.append(f"GDP: ${r['gdp_usd']:,.0f}")
-            if r.get('gdp_per_capita'):
-                parts.append(f"GDP/capita: ${r['gdp_per_capita']:,.0f}")
-            if r.get('gdp_growth') is not None:
-                parts.append(f"Crescita GDP: {_fmt_decimal(r['gdp_growth'], '.1f')}%")
-            if r.get('inflation') is not None:
-                parts.append(f"Inflazione: {_fmt_decimal(r['inflation'], '.1f')}%")
-            if r.get('unemployment') is not None:
-                parts.append(f"Disoccupazione: {_fmt_decimal(r['unemployment'], '.1f')}%")
-            if r.get('debt_to_gdp') is not None:
-                parts.append(f"Debito/GDP: {_fmt_decimal(r['debt_to_gdp'], '.1f')}%")
+            years = r.get('figure_years') or {}
+            for column, label, number_format, unit in _PROFILE_FIGURES:
+                if r.get(column) is not None:
+                    year = years.get(column, 'year not recorded')
+                    parts.append(f"{label} ({year}): {_fmt_decimal(r[column], number_format)}{unit}")
             if r.get('governance_score') is not None:
                 parts.append(f"Governance: {_fmt_decimal(r['governance_score'], '.2f')}")
             lines.append(" | ".join(parts))
@@ -422,6 +413,19 @@ class ReferenceTool(BaseTool):
                 lines.append(f"**{year} {indicator}**: {partners}")
 
         return "\n".join(lines)
+
+
+# Column, label, number format, unit. Each figure has its own year (country_profiles.figure_years).
+_PROFILE_FIGURES = (
+    ("population", "Popolazione", ",.0f", ""),
+    ("gdp_usd", "GDP, US$", ",.0f", ""),
+    ("gdp_per_capita", "GDP/capita, US$", ",.0f", ""),
+    ("gdp_growth", "Crescita GDP", ".1f", "%"),
+    ("inflation", "Inflazione", ".1f", "%"),
+    ("unemployment", "Disoccupazione", ".1f", "%"),
+    ("debt_to_gdp", "Debito/GDP", ".1f", "%"),
+    ("current_account_pct", "Saldo corrente/GDP", ".1f", "%"),
+)
 
 
 def _fmt_decimal(value: Any, fmt: str) -> str:

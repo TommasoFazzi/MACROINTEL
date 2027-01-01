@@ -13,6 +13,9 @@ Usage:
     python scripts/atlas_pipeline.py --static-only          # idempotent tasks only
     python scripts/atlas_pipeline.py --dynamic-only         # update tasks only
     python scripts/atlas_pipeline.py --dry-run              # show what would run
+
+.github/workflows/reference_data.yml runs `--only world_bank,imf` once a month. Conflicts and
+sanctions are run by hand: they need an API token and a downloaded file.
 """
 
 import sys
@@ -65,14 +68,6 @@ def vacuum_analyze_if_spatial(db: DatabaseManager, table_name: str):
         logger.warning(f"[ATLAS] VACUUM ANALYZE {table_name} failed (non-critical): {e}")
 
 
-def _run_script(module_name: str, main_fn: str = "main"):
-    """Import and run a loader script's main() function."""
-    import importlib
-    mod = importlib.import_module(module_name)
-    fn = getattr(mod, main_fn)
-    return fn()
-
-
 # ── Task Definitions ────────────────────────────────────────────────
 
 # Static tasks are idempotent: skip if table already populated.
@@ -83,15 +78,22 @@ STATIC_TASKS = {
         "description": "Natural Earth 50m boundaries (via ogr2ogr shell script)",
         "shell_cmd": ["bash", "scripts/load_natural_earth.sh"],
     },
-    "world_bank": {
-        "table": "country_profiles",
-        "loader": "scripts.load_world_bank",
-        "description": "World Bank country profiles (API v2)",
-    },
 }
 
 # Dynamic tasks run every time (incremental upsert).
 DYNAMIC_TASKS = {
+    "world_bank": {
+        "table": "country_profiles",
+        "loader": "scripts.load_world_bank",
+        "description": "Country profiles (World Bank, debt from the IMF)",
+        "schedule": "monthly",
+    },
+    "imf": {
+        "table": "macro_forecasts",
+        "loader": "scripts.load_imf_weo",
+        "description": "IMF World Economic Outlook, latest edition",
+        "schedule": "monthly",
+    },
     "ucdp": {
         "table": "conflict_events",
         "loader": "scripts.load_ucdp",
@@ -130,7 +132,7 @@ def run_task(db: DatabaseManager, name: str, config: dict, force: bool = False) 
         else:
             import importlib
             mod = importlib.import_module(config["loader"])
-            exit_code = mod.main()
+            exit_code = mod.main([])     # not atlas's own command line
             if exit_code and exit_code != 0:
                 raise RuntimeError(f"Loader returned exit code {exit_code}")
 
@@ -149,14 +151,14 @@ def run_task(db: DatabaseManager, name: str, config: dict, force: bool = False) 
         return {"status": "error", "error": str(e), "time": elapsed}
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Atlas Pipeline — unified data loader")
     parser.add_argument('--only', type=str, help='Comma-separated task names to run')
     parser.add_argument('--static-only', action='store_true', help='Run only static (idempotent) tasks')
     parser.add_argument('--dynamic-only', action='store_true', help='Run only dynamic (update) tasks')
     parser.add_argument('--force', action='store_true', help='Force re-run static tasks even if data exists')
     parser.add_argument('--dry-run', action='store_true', help='Show what would run')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     logger.info("=" * 80)
     logger.info("ATLAS PIPELINE — Unified Data Orchestrator")
@@ -171,6 +173,10 @@ def main():
 
     if args.only:
         selected = {n.strip() for n in args.only.split(",")}
+        unknown = selected - set(tasks)
+        if unknown:
+            logger.error(f"[ATLAS] Unknown tasks: {sorted(unknown)}. Known: {sorted(tasks)}")
+            return 1
         tasks = {k: v for k, v in tasks.items() if k in selected}
 
     if not tasks:

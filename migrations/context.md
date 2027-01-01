@@ -77,7 +77,7 @@ Schema evolution layer that extends the core database as new features are added.
 - `029_conflict_events.sql` — Creates `conflict_events` table with `GEOMETRY(Point, 4326)` + GIST/temporal indexes. Populated by `scripts/load_ucdp.py` (UCDP GED API: stable v26.1 = 1989–2025, candidate monthly `26.0.N` = per-month deltas, combined `26.01.26.0M` = cumulative Jan–M, via `--candidate-version`). `source` distinguishes `UCDP_GED` (verified) from `UCDP_GED_CANDIDATE` (provisional, fatality counts subject to revision).
 - `030_sanctions_registry.sql` — Creates `sanctions_registry` table with GIN indexes on `countries[]` and `datasets[]`. Populated by `scripts/load_opensanctions.py` (FtM NDJSON).
 - `031_strategic_infra.sql` — Creates `strategic_infrastructure` table with `Point` + `LineString` geometries, GIST indexes, and `infra_type` CHECK constraint (11 types). Populated by TeleGeography data.
-- `032_macro_forecasts.sql` — Creates `macro_forecasts` table for IMF WEO forward-looking projections with vintage tracking. Populated by `scripts/load_imf_weo.py`.
+- `032_macro_forecasts.sql` — Creates `macro_forecasts` table for IMF WEO forward-looking projections, one set of rows per edition (`vintage`, see 054). Populated by `scripts/load_imf_weo.py`.
 - `033_trade_flow_indicators.sql` — Creates `trade_flow_indicators` table for bilateral trade data with commodity classification.
 - `034_sanctions_view.sql` — Creates `v_sanctions_public` view over `sanctions_registry`. Strips PII fields from `properties` JSONB (`birthDate`, `birthPlace`, `address`, `idNumber`, `taxNumber`, `passportNumber`, `nationalId`, `registrationNumber`, `phone`, `email`) using JSONB `-` operator. Rationale: pseudo Row-Level Security without PostgreSQL roles — all Oracle 2.0 tools (`SQLTool`, `ReferenceTool`) must query this view instead of the base table. Base table remains writable by data loaders.
 
@@ -186,6 +186,10 @@ The **OntologyManager** (`src/knowledge/ontology_manager.py`) loads `config/asse
   - Rollback: `051_fact_register_rollback.sql` (lossy: about $0.10 per 1,000 articles to extract again).
 - `052_macro_final_values.sql` — `macro_indicators.read_at` (when the value was read; NULL = older rows, unknown), `macro_indicators.roll_ratio` (first session of a new futures contract: previous close of the new contract / of the old one) and the function `macro_roll_factor(key, country, from, to)` used by the derived columns. Without ratios the derived columns are identical to before (checked on 7,284 rows).
   - Rollback: `052_macro_final_values_rollback.sql`, only after deploying the previous code.
+- `053_country_figure_years.sql` — `country_profiles.figure_years` (JSONB, the year of each figure); empties `data_year`, which was 2023 on every row whatever the real year. Widens four percentage columns (one value above 999.999 cancelled the whole load). Run `scripts/load_world_bank.py` after it.
+  - Rollback: `053_country_figure_years_rollback.sql`, only after deploying the previous code.
+- `054_imf_edition_labels.sql` — `macro_forecasts.vintage` becomes the IMF edition (`2025-10`, `2026-04`) instead of the download month. Needed because readers take `MAX(vintage)` and `auto_…` sorts after `2026-10`.
+  - Rollback: `054_imf_edition_labels_rollback.sql`, together with the previous code.
 
 ### Ingestion Freshness (2026-10-26)
 
@@ -241,6 +245,8 @@ Migrations applied to the Hetzner production database (as of 2026-03-24):
   → 050 (affair cards + shadow storylines — additive, depends only on articles)
   → 051 (register of dated facts — additive, depends only on articles)
   → 052 (final macro values and contract changes — additive, depends on macro_indicators)
+  → 053 (year of each country figure — additive, depends on country_profiles)
+  → 054 (IMF edition labels — renames two labels, depends on macro_forecasts)
 ```
 
 Run a single migration:

@@ -24,6 +24,8 @@ load_dotenv(project_root / '.env')
 import os
 import requests
 
+from scripts.load_imf_weo import fetch_edition
+
 # ── ANSI colours ──────────────────────────────────────────────────────────────
 GREEN  = "\033[92m"
 YELLOW = "\033[93m"
@@ -84,32 +86,11 @@ def db_opensanctions_state(db):
 # ── Upstream checks (lightweight, no bulk download) ───────────────────────────
 
 def check_imf_upstream():
-    """
-    Derive the current WEO edition from calendar (no API needed — IMF releases
-    April and October each year). Then make one tiny API call to confirm data exists.
-    """
-    now = datetime.now()
-    year = now.year
-    month = now.month
-
-    if month >= 10:
-        expected_vintage = f"October{year}"
-    elif month >= 4:
-        expected_vintage = f"April{year}"
-    else:
-        expected_vintage = f"October{year - 1}"
-
-    # Lightweight probe: fetch 1 country for 1 indicator to confirm API is live
+    """Edition the IMF serves now ("2026-10")."""
     try:
-        url = "https://www.imf.org/external/datamapper/api/v1/NGDP_RPCH/ITA"
-        resp = requests.get(url, timeout=15)
-        resp.raise_for_status()
-        data = resp.json()
-        years_available = sorted(data.get("values", {}).get("NGDP_RPCH", {}).get("ITA", {}).keys())
-        latest_year = years_available[-1] if years_available else "?"
-        return {"vintage": expected_vintage, "latest_year": latest_year, "reachable": True}
+        return {"edition": fetch_edition(), "reachable": True}
     except Exception as e:
-        return {"vintage": expected_vintage, "latest_year": "?", "reachable": False, "error": str(e)}
+        return {"reachable": False, "error": str(e)}
 
 
 def check_worldbank_upstream():
@@ -221,36 +202,12 @@ def render_imf(db_rows, upstream):
 
     print()
     if upstream["reachable"]:
-        expected = upstream["vintage"]
-        api_year = upstream["latest_year"]
-        print(info(f"Upstream: expected vintage = {BOLD}{expected}{RESET}  |  latest data year in API = {api_year}"))
-
-        # Derive minimum acceptable load month from expected vintage label
-        # e.g. "April2026" → 202604, "October2025" → 202510
-        def _vintage_to_yyyymm(v):
-            try:
-                if v.startswith("auto_"):
-                    return int(v[5:11])  # auto_202605 → 202605
-                month_map = {"January":1,"February":2,"March":3,"April":4,
-                             "May":5,"June":6,"July":7,"August":8,
-                             "September":9,"October":10,"November":11,"December":12}
-                for m, n in month_map.items():
-                    if v.startswith(m):
-                        year = int(v[len(m):])
-                        return year * 100 + n
-            except Exception:
-                pass
-            return None
-
-        if db_latest:
-            db_ym = _vintage_to_yyyymm(db_latest)
-            ex_ym = _vintage_to_yyyymm(expected)
-            if db_ym is not None and ex_ym is not None and db_ym >= ex_ym:
-                print(ok(f"DB is up to date ({db_latest} ≥ {expected})"))
-            else:
-                print(stale(f"UPDATE AVAILABLE — DB has {db_latest}, upstream expects {expected}"))
+        edition = upstream["edition"]
+        print(info(f"Upstream edition: {BOLD}{edition}{RESET}"))
+        if db_latest == edition:
+            print(ok(f"DB is up to date ({edition})"))
         else:
-            print(stale(f"No data in DB — run load_imf_weo.py"))
+            print(stale(f"UPDATE AVAILABLE — DB has {db_latest or 'nothing'}, IMF serves {edition}: run load_imf_weo.py"))
     else:
         print(warn(f"IMF API unreachable: {upstream.get('error', '?')}"))
 

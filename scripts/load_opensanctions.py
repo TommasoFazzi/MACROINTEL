@@ -77,12 +77,12 @@ INSERT_SQL = """
 """
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Load OpenSanctions entities")
     parser.add_argument('--file', type=str, default='data/entities.ftm.json',
                         help='Path to FtM NDJSON file')
     parser.add_argument('--dry-run', action='store_true', help='Count without saving')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     logger.info("=" * 80)
     logger.info("OPENSANCTIONS REGISTRY LOADER")
