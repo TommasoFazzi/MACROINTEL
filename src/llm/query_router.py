@@ -92,9 +92,9 @@ SQL_EXAMPLES = {
     ),
     "v_sanctions_public": (
         "-- Sanctioned entities in a country (ISO2), most recent first:\n"
-        "SELECT caption, schema_type, datasets, first_seen\n"
+        "SELECT caption, schema_type, datasets, status\n"
         "FROM v_sanctions_public\n"
-        "WHERE 'RU' = ANY(countries)\n"
+        "WHERE 'RU' = ANY(countries) AND status = 'sanctioned'\n"
         "ORDER BY last_seen DESC NULLS LAST LIMIT 30;"
     ),
     "country_profiles": (
@@ -236,7 +236,7 @@ Respond ONLY with valid JSON:
             "- macro_forecasts: iso3, indicator_code, year, value, unit, vintage (use MAX(vintage) subquery for latest)\n"
             "- country_profiles: iso3, name, region, gdp_usd, gdp_growth, debt_to_gdp, inflation\n"
             "- trade_flow_indicators: reporter_iso3, partner_iso3, indicator_code, year, value, unit\n"
-            "- v_sanctions_public: caption, schema_type, datasets, countries (text[]), first_seen, last_seen\n"
+            "- v_sanctions_public: caption, schema_type, datasets, countries (text[]), status (sanctioned|counter|controlled|linked: only the first is sanctioned), last_seen\n"
             "  IMPORTANT: always use v_sanctions_public, never sanctions_registry (raw table is restricted)"
         )
 

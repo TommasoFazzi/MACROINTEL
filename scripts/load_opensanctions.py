@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 """
-Load OpenSanctions FtM entities into sanctions_registry.
+Replace sanctions_registry with today's OpenSanctions list.
 
-Streams NDJSON (Follow the Money) entities from OpenSanctions export,
-transforms to sanctions_registry schema, and bulk-inserts.
+The full OpenSanctions file also holds politicians, their relatives, tender exclusions and
+company registers: about 96% of it is not sanctioned. Only entries with a sanction topic are
+kept (see v_sanctions_public, migration 055, for what each topic means).
 
-Download the dataset first:
-    curl -fsSLO https://data.opensanctions.org/datasets/latest/default/entities.ftm.json
+The file (2.6 GB) is read as a stream, nothing is written to disk. The table is replaced in one
+transaction, so a name removed from the lists disappears; an incomplete download saves nothing.
 
 Usage:
-    python scripts/load_opensanctions.py                         # Load from data/entities.ftm.json
-    python scripts/load_opensanctions.py --file /path/to/file    # Custom path
-    python scripts/load_opensanctions.py --dry-run               # Count without saving
+    python scripts/load_opensanctions.py
+    python scripts/load_opensanctions.py --dry-run
 """
 
 import sys
 import json
 import argparse
+from collections import Counter
 from pathlib import Path
-from datetime import datetime
 
 # Add project root to path
 project_root = Path(__file__).parent.parent
@@ -27,145 +27,99 @@ sys.path.insert(0, str(project_root))
 from dotenv import load_dotenv
 load_dotenv(project_root / '.env')
 
+import requests
+from psycopg2.extras import execute_values
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+
 from src.storage.database import DatabaseManager
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# FtM schemas we care about
-RELEVANT_SCHEMAS = {'Person', 'Company', 'Organization', 'LegalEntity', 'Vessel', 'Aircraft'}
+INDEX_URL = "https://data.opensanctions.org/datasets/latest/default/index.json"
+SCHEMAS = {'Person', 'Company', 'Organization', 'LegalEntity', 'PublicBody', 'Vessel', 'Airplane'}
+TOPICS = {'sanction', 'sanction.counter', 'sanction.control', 'sanction.linked'}
+# The only properties stored: no birth dates, addresses, documents, tax numbers or relatives.
+PROPERTIES = ('topics', 'programId', 'position', 'sector', 'type', 'flag', 'imoNumber', 'mmsi', 'sourceUrl')
+MIN_SANCTIONED = 40_000     # 53,000 on 2027-01-01; fewer means the source changed its labels
 
 
-def transform_entity(raw: dict) -> dict:
-    """Transform FtM entity to sanctions_registry row."""
-    properties = raw.get('properties', {})
-
-    # Extract fields from FtM properties
+def registry_row(entity: dict):
+    """Row of sanctions_registry, or None when the entry has nothing to do with sanctions."""
+    properties = entity['properties']
+    if entity['schema'] not in SCHEMAS or not TOPICS & set(properties.get('topics', [])):
+        return None
     aliases = properties.get('alias', []) + properties.get('weakAlias', [])
-    countries = list(set(
-        properties.get('country', []) +
-        properties.get('nationality', []) +
-        properties.get('jurisdiction', [])
-    ))
-
-    return {
-        'id': raw.get('id', ''),
-        'caption': raw.get('caption', ''),
-        'schema_type': raw.get('schema', ''),
-        'aliases': aliases[:50] if aliases else None,  # Cap alias count
-        'countries': [c.upper()[:2] for c in countries if len(c) == 2][:20] or None,
-        'datasets': raw.get('datasets', [])[:10] or None,
-        'properties': json.dumps(properties),
-        'first_seen': raw.get('first_seen'),
-        'last_seen': raw.get('last_seen'),
-    }
+    countries = sorted({
+        code.upper()
+        for field in ('country', 'nationality', 'citizenship', 'jurisdiction')
+        for code in properties.get(field, []) if len(code) == 2
+    })
+    # Company and bank registers used only to enrich an entry say nothing about who sanctions it.
+    lists = [d for d in entity.get('datasets', []) if not d.startswith(('ext_', 'ann_'))]
+    return (
+        entity['id'], entity['caption'], entity['schema'], aliases[:50] or None, countries or None,
+        lists[:10] or None,
+        json.dumps({name: properties[name] for name in PROPERTIES if name in properties}),
+        entity.get('first_seen'), entity.get('last_seen'),
+    )
 
 
-INSERT_SQL = """
-    INSERT INTO sanctions_registry (id, caption, schema_type, aliases, countries,
-                                    datasets, properties, first_seen, last_seen)
-    VALUES (%(id)s, %(caption)s, %(schema_type)s, %(aliases)s, %(countries)s,
-            %(datasets)s, %(properties)s::jsonb, %(first_seen)s, %(last_seen)s)
-    ON CONFLICT (id) DO UPDATE SET
-        caption = EXCLUDED.caption,
-        aliases = EXCLUDED.aliases,
-        countries = EXCLUDED.countries,
-        datasets = EXCLUDED.datasets,
-        properties = EXCLUDED.properties,
-        last_seen = EXCLUDED.last_seen,
-        last_updated = NOW()
-"""
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=5, max=60),
+    retry=retry_if_exception_type(requests.exceptions.RequestException),
+)
+def fetch_rows() -> list:
+    """Every entry to keep. Raises when the file is shorter than its index says."""
+    index = requests.get(INDEX_URL, timeout=60).json()
+    url = next(r['url'] for r in index['resources'] if r['name'] == 'entities.ftm.json')
+    rows, lines = [], 0
+    with requests.get(url, stream=True, timeout=60) as response:
+        response.raise_for_status()
+        for line in response.iter_lines(chunk_size=1 << 20):
+            lines += 1
+            if b'"sanction' in line and (row := registry_row(json.loads(line))):    # cheap test first
+                rows.append(row)
+    if lines != index['entity_count']:
+        raise ValueError(f"Incomplete file: {lines:,} entries of {index['entity_count']:,}")
+    return rows
+
+
+COLUMNS = "id, caption, schema_type, aliases, countries, datasets, properties, first_seen, last_seen"
+
+
+def replace_registry(conn, rows: list) -> None:
+    """The new list is prepared aside: readers wait only for the final copy."""
+    with conn.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE new_registry (LIKE sanctions_registry INCLUDING DEFAULTS) ON COMMIT DROP")
+        execute_values(cur, f"INSERT INTO new_registry ({COLUMNS}) VALUES %s", rows, page_size=1000)
+        cur.execute("TRUNCATE sanctions_registry")
+        cur.execute("INSERT INTO sanctions_registry SELECT * FROM new_registry")
+    conn.commit()
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Load OpenSanctions entities")
-    parser.add_argument('--file', type=str, default='data/entities.ftm.json',
-                        help='Path to FtM NDJSON file')
+    parser = argparse.ArgumentParser(description="Replace the sanctions registry with today's OpenSanctions list")
     parser.add_argument('--dry-run', action='store_true', help='Count without saving')
     args = parser.parse_args(argv)
 
-    logger.info("=" * 80)
-    logger.info("OPENSANCTIONS REGISTRY LOADER")
-    logger.info("=" * 80)
-
-    file_path = Path(args.file)
-    if not file_path.exists():
-        logger.error(f"File not found: {file_path}")
-        logger.info("Download with: curl -fsSLO https://data.opensanctions.org/datasets/latest/default/entities.ftm.json")
+    rows = fetch_rows()
+    topics = Counter(topic for row in rows for topic in json.loads(row[6])['topics'] if topic in TOPICS)
+    logger.info(f"OpenSanctions: {len(rows):,} entries to keep, {dict(topics)}")
+    if topics['sanction'] < MIN_SANCTIONED:
+        logger.error(f"Only {topics['sanction']:,} sanctioned entries, at least {MIN_SANCTIONED:,} expected: nothing saved")
         return 1
-
-    logger.info(f"Loading from: {file_path}")
-
-    db = None if args.dry_run else DatabaseManager()
-
-    total = 0
-    relevant = 0
-    saved = 0
-    errors = 0
-    batch = []
-    BATCH_SIZE = 1000
-
-    with open(file_path, 'r', encoding='utf-8') as f:
-        for line in f:
-            total += 1
-            try:
-                entity = json.loads(line)
-            except json.JSONDecodeError:
-                errors += 1
-                continue
-
-            # Filter by relevant schema types
-            if entity.get('schema') not in RELEVANT_SCHEMAS:
-                continue
-
-            relevant += 1
-
-            if args.dry_run:
-                continue
-
-            row = transform_entity(entity)
-            batch.append(row)
-
-            if len(batch) >= BATCH_SIZE:
-                saved += _flush_batch(db, batch)
-                batch.clear()
-
-            if relevant % 10000 == 0:
-                logger.info(f"  ... processed {total:,} entities, {relevant:,} relevant, {saved:,} saved")
-
-    # Final batch
-    if batch and not args.dry_run:
-        saved += _flush_batch(db, batch)
-
     if args.dry_run:
-        logger.info(f"\n[DRY RUN] Total: {total:,}, Relevant: {relevant:,}")
+        logger.info("[DRY RUN] Nothing saved")
         return 0
 
-    logger.info(f"\n  ✓ Total scanned: {total:,}")
-    logger.info(f"  ✓ Relevant entities: {relevant:,}")
-    logger.info(f"  ✓ Saved: {saved:,}")
-    logger.info(f"  ✗ Errors: {errors:,}")
-
-    if db:
-        db.close()
-
-    logger.info("✓ OpenSanctions loading complete!")
-    return 0
-
-
-def _flush_batch(db: DatabaseManager, batch: list) -> int:
-    """Insert a batch of entities. Returns count of successful inserts."""
-    saved = 0
+    db = DatabaseManager()
     with db.get_connection() as conn:
-        with conn.cursor() as cur:
-            for row in batch:
-                try:
-                    cur.execute(INSERT_SQL, row)
-                    saved += 1
-                except Exception as e:
-                    logger.debug(f"Insert error for {row.get('id', '?')}: {e}")
-            conn.commit()
-    return saved
+        replace_registry(conn, rows)
+    db.close()
+    logger.info(f"✓ Sanctions registry replaced: {len(rows):,} entries")
+    return 0
 
 
 if __name__ == "__main__":

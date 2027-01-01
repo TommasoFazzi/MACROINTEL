@@ -139,19 +139,19 @@ class ReferenceTool(BaseTool):
         # Sanctions queries use v_sanctions_public (PII-sanitized, migration 034)
         "sanctions_search": {
             "sql": """
-                SELECT id, caption, schema_type, aliases, datasets, first_seen, last_seen
+                SELECT id, caption, schema_type, aliases, datasets, status, first_seen, last_seen
                 FROM v_sanctions_public
                 WHERE caption ILIKE %(query_fuzzy)s OR %(query)s = ANY(aliases)
-                ORDER BY last_seen DESC NULLS LAST LIMIT 20
+                ORDER BY (status = 'sanctioned') DESC, last_seen DESC NULLS LAST LIMIT 20
             """,
             "description": "Sanctions entity search by name",
         },
         "sanctions_by_country": {
             "sql": """
-                SELECT id, caption, schema_type, datasets, first_seen, last_seen
+                SELECT id, caption, schema_type, datasets, status, first_seen, last_seen
                 FROM v_sanctions_public
                 WHERE %(query)s = ANY(countries)
-                ORDER BY last_seen DESC NULLS LAST LIMIT 50
+                ORDER BY (status = 'sanctioned') DESC, last_seen DESC NULLS LAST LIMIT 50
             """,
             "description": "Sanctions by country ISO2",
         },
@@ -317,12 +317,12 @@ class ReferenceTool(BaseTool):
 
     def _format_sanctions(self, results: List[Dict]) -> str:
         """Format sanctions results (from v_sanctions_public)."""
-        lines = [f"Found {len(results)} sanctioned entities:"]
+        lines = [f"Found {len(results)} entries. Report each one with its status; only SANCTIONED means sanctioned:"]
         for r in results:
             datasets = ", ".join(r.get('datasets', [])[:3]) if r.get('datasets') else "N/A"
-            line = f"- **{r.get('caption', '?')}** ({r.get('schema_type', '?')}) — Datasets: {datasets}"
+            line = f"- **{r.get('caption', '?')}** ({r.get('schema_type', '?')}) — {_SANCTION_STATUS[r['status']]} — Lists: {datasets}"
             if r.get('first_seen'):
-                line += f" — Dal {r['first_seen']}"
+                line += f" — in OpenSanctions since {r['first_seen']} (not the date of the sanction)"
             lines.append(line)
         return "\n".join(lines)
 
@@ -414,6 +414,14 @@ class ReferenceTool(BaseTool):
 
         return "\n".join(lines)
 
+
+# v_sanctions_public.status (migration 055)
+_SANCTION_STATUS = {
+    "sanctioned": "SANCTIONED",
+    "counter": "on a counter-sanctions list only (countries such as Russia, China, Iran, Turkey)",
+    "controlled": "not sanctioned itself: owned or controlled by a sanctioned party",
+    "linked": "not sanctioned itself: linked to a sanctioned party",
+}
 
 # Column, label, number format, unit. Each figure has its own year (country_profiles.figure_years).
 _PROFILE_FIGURES = (
